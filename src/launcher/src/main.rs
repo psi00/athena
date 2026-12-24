@@ -447,7 +447,7 @@ mod inject {
             if start.elapsed() >= timeout {
                 return false;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -694,19 +694,8 @@ mod inject {
                         if GetExitCodeThread(thread, &mut code) == 0 {
                             out = Err(format!("GetExitCodeThread failed ({})", GetLastError()));
                         } else {
-                            // Result is the HMODULE; 0 means the load failed.
-                            let mut mapped = false;
-                            let verify = Instant::now();
-                            loop {
-                                mapped = modules(pid)
-                                    .iter()
-                                    .any(|(_, path, _)| path.eq_ignore_ascii_case(&dll_path));
-                                if mapped || code == 0 || verify.elapsed() > Duration::from_secs(5) {
-                                    break;
-                                }
-                                std::thread::sleep(Duration::from_millis(100));
-                            }
-                            if code == 0 && !mapped {
+                            // LoadLibraryW returns the HMODULE; 0 means the load failed.
+                            if code == 0 {
                                 out = Err(format!("LoadLibraryW returned 0 (loader=0x{code:08X})"));
                             }
                             let name = dll
@@ -1073,16 +1062,26 @@ struct PlaylistRequest {
     build: String,
     id: String,
     expires: u64,
+    prewarm: bool,
+}
+
+const HOST_START_CANCELLED: &str = "playlist changed while host was starting";
+
+/// A newer playlist request arrived while a host was booting: kill it early instead of letting
+/// the old prewarm finish before starting the playlist the player actually selected.
+fn changed_playlist(server_dir: &std::path::Path, mode: &str, build: &str) -> Option<(String, String)> {
+    let req = playlist_request(server_dir)?;
+    let req_build = if req.build.is_empty() { build.to_string() } else { req.build.clone() };
+    if req.mode != mode || req_build != build {
+        Some((req.mode, req_build))
+    } else {
+        None
+    }
 }
 
 fn playlist_request(server_dir: &std::path::Path) -> Option<PlaylistRequest> {
     let text = fs::read_to_string(server_dir.join("playlist-request.json")).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
-    // Only ticket requests start a host; ignore lobby prewarm requests so the host always
-    // matches the playlist the player actually queued.
-    if v.get("Prewarm").and_then(|v| v.as_bool()).unwrap_or(false) {
-        return None;
-    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
     let expires = v.get("Expires").and_then(|v| v.as_u64()).unwrap_or(0);
     if expires <= now {
@@ -1093,7 +1092,39 @@ fn playlist_request(server_dir: &std::path::Path) -> Option<PlaylistRequest> {
         build: v.get("Build").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         id: v.get("Id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         expires,
+        prewarm: v.get("Prewarm").and_then(|v| v.as_bool()).unwrap_or(false),
     })
+}
+
+/// The client's direct local travel (`open 127.0.0.1`) is only safe once a real ticket request
+/// exists for the selected playlist and the currently running host is that exact playlist and ready.
+/// A lobby-prewarm request never opens the gate; it only gets the host booting ahead of time.
+fn travel_ready_allowed(
+    ready_file: &std::path::Path,
+    current_host: Option<u32>,
+    plan: &HostPlan,
+    request: Option<&PlaylistRequest>,
+    in_match: bool,
+) -> bool {
+    if in_match {
+        return false;
+    }
+    let Some(host_pid) = current_host else {
+        return false;
+    };
+    if !inject::process_alive(host_pid) {
+        return false;
+    }
+    let Some(req) = request else {
+        return false;
+    };
+    if req.prewarm || req.mode != plan.mode || (!req.build.is_empty() && req.build != plan.build) {
+        return false;
+    }
+    let ready_pid = fs::read_to_string(ready_file)
+        .ok()
+        .and_then(|t| t.split_whitespace().next().and_then(|s| s.parse::<u32>().ok()));
+    ready_pid == Some(host_pid)
 }
 
 fn kill_named(state: &AppState, name: &str) {
@@ -1224,6 +1255,14 @@ fn start_host(app: &AppHandle, state: &AppState, plan: &HostPlan, index: u32) ->
         if !inject::process_alive(host_pid) {
             return Err(host_exit_error(host_pid, server_dir, "host exited before the frontend loaded"));
         }
+        if let Some((new_mode, new_build)) = changed_playlist(server_dir, &plan.mode, &plan.build) {
+            log_line(app, format!("playlist: cancelling host start {} ({}) -> {} ({})", plan.mode, plan.build, new_mode, new_build));
+            kill_named(state, "host");
+            let _ = fs::remove_file(ready_file);
+            let ws = Instant::now();
+            while port_open(plan.port) && ws.elapsed() < Duration::from_secs(30) { thread::sleep(Duration::from_millis(250)); }
+            return Err(HOST_START_CANCELLED.to_string());
+        }
         if host_log_path.is_none() {
             host_log_path = find_log(&host_log, host_started, &marker);
         }
@@ -1246,6 +1285,14 @@ fn start_host(app: &AppHandle, state: &AppState, plan: &HostPlan, index: u32) ->
         loop {
             if !inject::process_alive(host_pid) {
                 return Err(host_exit_error(host_pid, server_dir, "host exited while settling before Erbium"));
+            }
+            if let Some((new_mode, new_build)) = changed_playlist(server_dir, &plan.mode, &plan.build) {
+                log_line(app, format!("playlist: cancelling host start {} ({}) -> {} ({})", plan.mode, plan.build, new_mode, new_build));
+                kill_named(state, "host");
+                let _ = fs::remove_file(ready_file);
+                let ws = Instant::now();
+                while port_open(plan.port) && ws.elapsed() < Duration::from_secs(30) { thread::sleep(Duration::from_millis(250)); }
+                return Err(HOST_START_CANCELLED.to_string());
             }
             let text = host_log_path.as_ref().map(|p| read_log_text(p)).unwrap_or_default();
             let from = text.rfind(FRONTEND).unwrap_or(0);
@@ -1288,6 +1335,14 @@ fn start_host(app: &AppHandle, state: &AppState, plan: &HostPlan, index: u32) ->
         if !inject::process_alive(host_pid) {
             return Err(host_exit_error(host_pid, server_dir, "host exited while loading the island"));
         }
+        if let Some((new_mode, new_build)) = changed_playlist(server_dir, &plan.mode, &plan.build) {
+            log_line(app, format!("playlist: cancelling host start {} ({}) -> {} ({})", plan.mode, plan.build, new_mode, new_build));
+            kill_named(state, "host");
+            let _ = fs::remove_file(ready_file);
+            let ws = Instant::now();
+            while port_open(plan.port) && ws.elapsed() < Duration::from_secs(30) { thread::sleep(Duration::from_millis(250)); }
+            return Err(HOST_START_CANCELLED.to_string());
+        }
         if let Ok(text) = fs::read_to_string(ready_file) {
             if text.trim() == host_pid.to_string() {
                 log_line(app, format!("host: island ready after {:.1}s", island.elapsed().as_secs_f64()));
@@ -1310,23 +1365,27 @@ fn watch_session(
     client_pid: u32,
     mut plan: HostPlan,
     mut current_host: Option<u32>,
-    client_log: Option<PathBuf>,
+    requested_log: PathBuf,
+    client_started: u64,
 ) {
     let state = app.state::<AppState>();
     let restart_file = plan.server_dir.join("restart.request");
     let request_file = plan.server_dir.join("playlist-request.json");
+    let travel_file = plan.server_dir.join("travel.ready");
+    let last_file = plan.server_dir.join("last-playlist.json");
+    let mut last_persisted: Option<String> = None;
+    let mut travel_gate_open = false;
     let mut index = 1u32;
     let mut last_failed: Option<String> = None;
     // Watch the client log for the match lifecycle so the host is recycled the moment the client
     // is back at the lobby (Erbium's restart.request shows up ~50s later, leaving a window where
-    // Play would load a new match into the dying host).
-    let mut pos: u64 = client_log
-        .as_ref()
-        .and_then(|p| fs::metadata(p).ok())
-        .map(|m| m.len())
-        .unwrap_or(0);
+    // Play would load a new match into the dying host). The log may not exist yet when the watcher
+    // starts early for launch-time prewarm, so resolve it lazily.
+    let mut client_log: Option<PathBuf> = None;
+    let mut pos: u64 = 0;
     let mut in_match = false;
     let mut match_started_at: Option<Instant> = None;
+    let mut prewarm_seen: Option<(String, Instant)> = None;
     loop {
         thread::sleep(Duration::from_millis(500));
         if !inject::process_alive(client_pid) {
@@ -1334,6 +1393,12 @@ fn watch_session(
         }
         let mut entered_match = false;
         let mut returned_to_lobby = false;
+        if client_log.is_none() {
+            if let Some(p) = find_log(&requested_log, client_started, " -game ") {
+                pos = fs::metadata(&p).ok().map(|m| m.len()).unwrap_or(0);
+                client_log = Some(p);
+            }
+        }
         if let Some(p) = &client_log {
             if let Ok(mut f) = fs::File::open(p) {
                 let len = f.metadata().map(|m| m.len()).unwrap_or(0);
@@ -1365,8 +1430,50 @@ fn watch_session(
             })
         });
         let host_dead = current_host.map(|pid| !inject::process_alive(pid)).unwrap_or(false);
-        let playlist = playlist_request(&plan.server_dir);
-        // Deferred host: nothing runs until a matchmaking ticket asks for a playlist.
+        let raw_playlist = playlist_request(&plan.server_dir);
+        if let Some(req) = raw_playlist.as_ref() {
+            let req_build = if req.build.is_empty() { plan.build.clone() } else { req.build.clone() };
+            let key = format!("{}:{}", req.mode, req_build);
+            if last_persisted.as_deref() != Some(&key) {
+                let _ = fs::write(&last_file, json!({ "Mode": req.mode, "Build": req_build }).to_string());
+                last_persisted = Some(key);
+            }
+        }
+        let playlist = raw_playlist.clone().filter(|r| !(in_match && r.prewarm));
+        // Travel gate: ConsoleRecovery waits for this marker instead of raw ready.pid so a client
+        // pressing Play right after switching tiles can never join an old prewarmed host.
+        let allow_travel = !entered_match
+            && travel_ready_allowed(&plan.ready_file, current_host, &plan, raw_playlist.as_ref(), in_match);
+        if allow_travel != travel_gate_open {
+            if allow_travel {
+                let req = raw_playlist.as_ref().unwrap();
+                let _ = fs::write(&travel_file, format!("{} {}", req.mode, current_host.unwrap_or(0)));
+                log_line(&app, format!("playlist: travel ready for {} ({})", plan.mode, plan.build));
+            } else {
+                let _ = fs::remove_file(&travel_file);
+                log_line(&app, "playlist: travel gate closed");
+            }
+            travel_gate_open = allow_travel;
+        }
+        // Lobby prewarm (party meta playlist selection): wait until the selection has been stable
+        // for ~1s so rapidly flipping through playlists doesn't rebuild the host repeatedly.
+        match playlist.as_ref() {
+            Some(req) if req.prewarm => {
+                let key = format!("{}:{}", req.id, req.expires);
+                let stable = match &prewarm_seen {
+                    Some((k, t)) if *k == key => t.elapsed() >= Duration::from_millis(900),
+                    _ => {
+                        prewarm_seen = Some((key, Instant::now()));
+                        false
+                    }
+                };
+                if !stable {
+                    continue;
+                }
+            }
+            _ => prewarm_seen = None,
+        }
+        // Deferred host: nothing runs until the lobby prewarms or a ticket asks for a playlist.
         if current_host.is_none() && !in_match {
             let Some(req) = playlist.clone() else {
                 continue;
@@ -1384,12 +1491,24 @@ fn watch_session(
                 log_line(
                     &app,
                     format!(
-                        "playlist: switching host {} ({}) -> {} ({})",
-                        plan.mode, plan.build, req.mode, new_build
+                        "playlist: switching host {} ({}) -> {} ({}){}",
+                        plan.mode,
+                        plan.build,
+                        req.mode,
+                        new_build,
+                        if req.prewarm { " (prewarm)" } else { "" }
                     ),
                 );
             } else {
-                log_line(&app, format!("playlist: starting host {} ({})", req.mode, new_build));
+                log_line(
+                    &app,
+                    format!(
+                        "playlist: {} host {} ({})",
+                        if req.prewarm { "prewarming" } else { "starting" },
+                        req.mode,
+                        new_build
+                    ),
+                );
             }
             plan.mode = req.mode.clone();
             plan.build = new_build;
@@ -1401,12 +1520,17 @@ fn watch_session(
                 thread::sleep(Duration::from_millis(250));
             }
             let mut started = false;
+            let mut cancelled = false;
             for _ in 0..3 {
                 index += 1;
                 match start_host(&app, &state, &plan, index) {
                     Ok(pid) => {
                         current_host = Some(pid);
                         started = true;
+                        break;
+                    }
+                    Err(e) if e == HOST_START_CANCELLED => {
+                        cancelled = true;
                         break;
                     }
                     Err(e) => {
@@ -1424,6 +1548,9 @@ fn watch_session(
             }
             if !inject::process_alive(client_pid) {
                 break;
+            }
+            if cancelled {
+                continue;
             }
             if started {
                 in_match = false;
@@ -1463,6 +1590,9 @@ fn watch_session(
                 plan.mode = new_mode;
                 plan.build = new_build;
                 kill_named(&state, "host");
+                current_host = None;
+                let _ = fs::remove_file(&travel_file);
+                travel_gate_open = false;
                 let _ = fs::remove_file(&restart_file);
                 let _ = fs::remove_file(&plan.ready_file);
                 let wait_start = Instant::now();
@@ -1470,12 +1600,17 @@ fn watch_session(
                     thread::sleep(Duration::from_millis(250));
                 }
                 let mut started = false;
+                let mut cancelled = false;
                 for _ in 0..3 {
                     index += 1;
                     match start_host(&app, &state, &plan, index) {
                         Ok(pid) => {
                             current_host = Some(pid);
                             started = true;
+                            break;
+                        }
+                        Err(e) if e == HOST_START_CANCELLED => {
+                            cancelled = true;
                             break;
                         }
                         Err(e) => {
@@ -1487,6 +1622,9 @@ fn watch_session(
                             }
                         }
                     }
+                }
+                if cancelled {
+                    continue;
                 }
                 if started {
                     in_match = false;
@@ -1541,6 +1679,7 @@ fn watch_session(
         kill_named(&state, "host");
         let _ = fs::remove_file(&restart_file);
         let _ = fs::remove_file(&plan.ready_file);
+        let _ = fs::remove_file(&travel_file);
         let _ = fs::remove_file(&request_file);
         let wait_start = Instant::now();
         while port_open(plan.port) && wait_start.elapsed() < Duration::from_secs(30) {
@@ -1552,6 +1691,7 @@ fn watch_session(
         log_line(&app, "next match: waiting for a playlist request (press Ready in Fortnite)");
     }
     kill_named(&state, "host");
+    let _ = fs::remove_file(&travel_file);
     stop_children(&state);
     log_line(&app, "game closed; services stopped");
 }
@@ -1636,10 +1776,39 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
     let server_dir = PathBuf::from(&cfg.runtime_dir).join("Server");
     fs::create_dir_all(&server_dir).map_err(|e| e.to_string())?;
     let ready_file = server_dir.join("ready.pid");
+    let travel_file = server_dir.join("travel.ready");
+    let previous_last = fs::read_to_string(server_dir.join("last-playlist.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .or_else(|| {
+            fs::read_to_string(server_dir.join("server.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        });
     let _ = fs::remove_file(&ready_file);
+    let _ = fs::remove_file(&travel_file);
     let _ = fs::remove_file(server_dir.join("playlist-request.json"));
     let _ = fs::remove_file(server_dir.join("server.json"));
     let _ = fs::write(server_dir.join("active-build.json"), json!({ "Build": build_version }).to_string());
+    let mut prewarm_mode = "solo".to_string();
+    if let Some(prev) = previous_last {
+        if let Some(mode) = prev.get("Mode").and_then(|v| v.as_str()) {
+            let prev_build = prev.get("Build").and_then(|v| v.as_str()).unwrap_or("");
+            if prev_build.is_empty() || prev_build == build_version {
+                prewarm_mode = mode.to_string();
+            }
+        }
+    }
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let launch_prewarm = json!({
+        "Id": random_hex(16),
+        "Mode": prewarm_mode,
+        "Build": build_version.clone(),
+        "Expires": now_ms + 600000,
+        "Prewarm": true
+    });
+    let _ = fs::write(server_dir.join("playlist-request.json"), launch_prewarm.to_string());
+    log_line(app, format!("playlist: launch prewarm {prewarm_mode} ({build_version})"));
     let skill = match cfg.difficulty.as_str() {
         "bot" | "easy" | "medium" | "hard" | "variety" => cfg.difficulty.as_str(),
         _ => "medium",
@@ -1705,7 +1874,7 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
         .args(&eac)
         .arg(format!("-abslog={}", client_log.display()))
         .arg(format!("-UserDir={}", cfg.users_dir))
-        .env("SYNDICATE_CLIENT_READY_FILE", &ready_file);
+        .env("SYNDICATE_CLIENT_READY_FILE", &travel_file);
     if cfg.edit_on_release {
         client.arg("-SyndicateEditOnRelease=1");
     }
@@ -1734,6 +1903,10 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
     log_line(app, "starting game");
     let client_started = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     let client_pid = spawn_child(&state, app, "game", &mut client, true)?;
+    log_line(app, "game: watcher started; host prewarm runs in parallel with client boot");
+    let watch_app = app.clone();
+    let watch_log = client_log.clone();
+    std::thread::spawn(move || watch_session(watch_app, client_pid, plan, None, watch_log, client_started));
 
     // Client spawns suspended: inject cobalt and wait for its curl hook to go
     // live before resuming, so the splash update check can't slip past to
@@ -1755,15 +1928,20 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
             stop_children(&state);
             return Err(format!("game cobalt.dll: {e}"));
         }
-        if inject::wait_ready_file(client_pid, Duration::from_secs(45)) {
-            log_line(app, "game: cobalt hook live");
-        } else {
-            log_line(app, "game: cobalt ready file timed out; resuming anyway");
-        }
         if !inject::resume_process(client_pid) {
             log_line(app, "game: NtResumeProcess failed");
             stop_children(&state);
             return Err("game resume failed".into());
+        }
+        // Resume immediately after LoadLibraryW returns (DllMain has spawned
+        // cobalt's init thread); waiting for the curl hook here would add ~0.4s
+        // to every launch. Engine init takes several seconds before any Epic
+        // request, so the hook finishes first; we still wait for its ready file
+        // before injecting the early client mods.
+        if inject::wait_ready_file(client_pid, Duration::from_secs(45)) {
+            log_line(app, "game: cobalt hook live");
+        } else {
+            log_line(app, "game: cobalt ready file timed out");
         }
         // Cobalt's AllocConsole opens a visible desktop console window; hide
         // it (its output still goes to the redirected stdout log).
@@ -1863,11 +2041,6 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
     } else {
         log_line(app, "game process exited before cobalt injection");
     }
-
-    log_line(app, "game: starting client without a host (host starts on first playlist request)");
-    let watch_app = app.clone();
-    let client_watched_log = find_log(&client_log, client_started, " -game ");
-    std::thread::spawn(move || watch_session(watch_app, client_pid, plan, None, client_watched_log));
 
     log_line(app, format!("logs: {}", log_dir.display()));
     Ok(log_dir.display().to_string())

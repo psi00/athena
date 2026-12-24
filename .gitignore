@@ -1,4 +1,5 @@
 # Build outputs
+**/dev/*
 /src/launcher/target/
 /dev/build/
 /dev/dlls/

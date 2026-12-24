@@ -62,6 +62,7 @@ function reserve(mode,accountId,dir=runtime,now=Date.now(),build=selectedBuild(d
  // expiry or a recorded error actually call for one; otherwise keep the same Id and just extend it.
  if(!request||request.Mode!==mode||(request.Build||'4.5')!==build||request.Expires<=now||read(path.join(dir,'playlist-error.json'))?.Id===request.Id){request={Id:crypto.randomUUID(),Mode:mode,Build:build,Expires:now+600000};}
  else request.Expires=now+600000;
+ request.Prewarm=false; // a real matchmaking ticket supersedes lobby prewarm
  write(requestFile,request);
  const id=crypto.randomBytes(16).toString('hex');const t={id,mode,build,accountId,requestId:request.Id,expires:now+900000,reservedUntil:now+600000};write(ticketPath(id,dir),t);return t;
 }

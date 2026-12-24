@@ -147,6 +147,7 @@ app.post("/party/api/v1/Fortnite/parties", verifyToken, async (req, res) => {
   };
 
   global.parties[id] = party;
+  prewarmFromMeta(party.meta);
   // Fortnite creates the party as it reaches the lobby, with the playlist it remembers already in the meta.
   // Without this the match server only switched when that playlist was changed or Ready was pressed.
   res.json(party);
@@ -187,6 +188,7 @@ app.patch("/party/api/v1/Fortnite/parties/:pid", verifyToken, async (req, res) =
   party.revision = req.body?.revision ?? party.revision;
   party.updated_at = new Date().toISOString();
   global.parties[req.params.pid] = party;
+  prewarmFromMeta(updatedMeta);
 
   const captain = getCaptain(party);
   res.status(204).send();
@@ -248,6 +250,7 @@ app.patch(
     party.members[memberIndex] = member;
     party.updated_at = new Date().toISOString();
     global.parties[req.params.pid] = party;
+    prewarmFromMeta(updated);
 
     res.status(204).send();
 

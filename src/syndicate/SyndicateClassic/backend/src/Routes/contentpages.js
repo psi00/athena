@@ -8,6 +8,12 @@ import Utils from "../Utils/Utils.js";
 const app = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+app.get("/contentpages/ltms/:name", (req, res) => {
+  const name = String(req.params.name || "");
+  if (!/^(playground|solid-gold|50v50|one-shot)\.jpg$/.test(name)) return res.status(404).end();
+  res.sendFile(path.join(__dirname, "../local/ContentPages/images/ltms", name));
+});
+
 app.get("/content/api/pages/*", async (req, res) => {
   const filePath = path.join(__dirname, "../local/ContentPages/Pages.json");
   const raw = fs.readFileSync(filePath, "utf-8");
@@ -58,10 +64,10 @@ app.get("/content/api/pages/*", async (req, res) => {
     Contentpages.playlistinformation.playlist_info.playlists.push({playlist_name:'Playlist_Test',display_name:'Rocket Event',display_subname:'Live Event',description:'Relive The Rocket Launch Live Event',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
   } else if(client==='10.40'){
     const playlists = [
-      {playlist_name:'Playlist_Playground',display_name:'Playground'},
-      {playlist_name:'Playlist_SolidGold_Solo',display_name:'Solid Gold'},
-      {playlist_name:'Playlist_50v50',display_name:'50v50'},
-      {playlist_name:'Playlist_Low_Solo',display_name:'One Shot'}
+      {playlist_name:'Playlist_Playground',display_name:'Playground',image:'http://127.0.0.1:3551/contentpages/ltms/playground.jpg'},
+      {playlist_name:'Playlist_SolidGold_Solo',display_name:'Solid Gold',image:'http://127.0.0.1:3551/contentpages/ltms/solid-gold.jpg'},
+      {playlist_name:'Playlist_50v50',display_name:'50v50',image:'http://127.0.0.1:3551/contentpages/ltms/50v50.jpg'},
+      {playlist_name:'Playlist_Low_Solo',display_name:'One Shot',image:'http://127.0.0.1:3551/contentpages/ltms/one-shot.jpg'}
     ];
     for(const p of playlists){
       Contentpages.playlistinformation.playlist_info.playlists.push({...p,hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
