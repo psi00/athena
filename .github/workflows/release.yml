@@ -15,10 +15,12 @@ jobs:
       run:
         shell: pwsh
     steps:
+      - name: Configure git for sha256 repository
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          ref: main
           fetch-depth: 1
 
       - name: Install Rust
