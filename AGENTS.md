@@ -247,6 +247,9 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - **Runtime test**: `dev/Athena.exe --launch <username>` headless. Logs at
   `%APPDATA%\Athena\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
 - **Bisect env**: `ATHENA_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
+- **Git workflow**: commit and push changes as they occur — do not leave work uncommitted. Use a
+  short one-sentence commit message in the imperative mood, keep each commit to one logical
+  change, and push to `origin main` after every commit.
 
 ## 5. Design / prototyping workflow
 
@@ -437,7 +440,7 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
       appear in playlists.
 - [ ] Toggle which LTMs are online at will (enable/disable individual LTM playlists without
       rebuilding the backend/launcher).
-- [ ] Initialise the Git repository and push to https://github.com/psi00/athena.
+- [x] Initialise the Git repository and push to https://github.com/psi00/athena.
 - [ ] Fix/implement reset on release properly.
 - [ ] Proper FOV scalar (ADS also scales) instead of the broken Snow one.
 - [ ] Builder Pro + custom controller binds on old versions (test 1.8.2; Builder Pro pre-season
