@@ -1,7 +1,7 @@
-# Icicle — agents.md
+# Athena — agents.md
 
-Personal frontend ("Icicle") for bot play in old Fortnite builds (Chapter 1 / Chapter 2 seasons),
-replacing **Project Snow**. Icicle is a Tauri/Rust launcher driving the Syndicate backend +
+Personal frontend ("Athena") for bot play in old Fortnite builds (Chapter 1 / Chapter 2 seasons),
+replacing **Project Snow**. Athena is a Tauri/Rust launcher driving the Syndicate backend +
 Erbium/Cobalt game-side DLLs. This file is the single source of truth: architecture, build/deploy
 workflow, design process, findings, known issues, roadmap, constraints.
 
@@ -9,13 +9,13 @@ workflow, design process, findings, known issues, roadmap, constraints.
 
 ## 1. Goal and context
 
-- **Project Snow** is what Icicle replaces: launcher for old Fortnite builds. Complaints: poor UI,
+- **Project Snow** is what Athena replaces: launcher for old Fortnite builds. Complaints: poor UI,
   developer attitude, and it's a frontend over already-existing backends (Syndicate, erbium/cobalt
   style stacks).
-- **Icicle** = own launcher frontend + Rust orchestration over the existing stack. Motivation:
+- **Athena** = own launcher frontend + Rust orchestration over the existing stack. Motivation:
   control over UI, not depending on Snow's release schedule / maintainers. Personal project;
   constraint is time, not skill.
-- **Decision (settled):** Icicle = Tauri/Rust launcher driving the **Syndicate backend** + the
+- **Decision (settled):** Athena = Tauri/Rust launcher driving the **Syndicate backend** + the
   local `Erbium.dll` / `cobalt.dll` / Syndicate client mods. No Snow exe, no exe patching, no
   snow-relay. Modern target: **all Chapter 1 / 2 builds**, no hardcoded 10.40 offset fallbacks
   (owner, m00099-era; confirmed when auditing ErbiumClient).
@@ -25,10 +25,10 @@ workflow, design process, findings, known issues, roadmap, constraints.
 ## 2. Repo layout (current)
 
 ```
-project-icicle/
+project-athena/
   agents.md
   src/
-    launcher/              Rust/Tauri v2 app (package `icicle`)
+    launcher/              Rust/Tauri v2 app (package `athena`)
       src/main.rs          ~2,000-line single file: config, inject module, process
                            supervision, launch flow, host recycle, Tauri commands
       tauri.conf.json      window 980x660, resizable:false, decorations:false,
@@ -61,8 +61,8 @@ project-icicle/
 
 Runtime paths outside the repo (defaults in `Config`):
 
-- `%APPDATA%\Icicle\config.json` — config.
-- `%APPDATA%\Icicle\Logs\launcher.log` — launcher log (also emitted to the UI `log` event).
+- `%APPDATA%\Athena\config.json` — config.
+- `%APPDATA%\Athena\Logs\launcher.log` — launcher log (also emitted to the UI `log` event).
   Per-child stdio: `game-stdout.log`, `host-stdout.log`, `backend-stdout.log`,
   `matchmaker-stdout.log`, `mongod-stdout.log`. Per-session dirs: `Logs\<unix>-<hex>/` with
   `host.log` / `host-<N>.log`, `client.log`.
@@ -94,7 +94,7 @@ Runtime paths outside the repo (defaults in `Config`):
   Download opens the rebootfn URL in the browser (`open_url`, allowlisted to
   `https://builds.rebootfn.org/`); in-app download manager deferred. Find build → native
   `IFileDialog` folder picker (`pick_build_dir`) → `validate_build` (FortniteGame + Engine dirs +
-  exe; version from `Fortnite-<version>` ancestor) → stored in localStorage `icicle.buildPaths`
+  exe; version from `Fortnite-<version>` ancestor) → stored in localStorage `athena.buildPaths`
   and config `build_paths`. Installed state derives from the `builds` command. A `libProgress`
   bar exists for the future download manager.
 - **Season theming**: `extractAccent()` samples the season keyart canvas → HSL → CSS `--accent`
@@ -106,11 +106,11 @@ Runtime paths outside the repo (defaults in `Config`):
   `player_stats`; no backend → dashes.
 - **Profiles**: split editor — list + detail (avatar, name, progression mode segmented
   unlock all / progression, Edit profile, playtime/sessions/kills). Avatars: `AVATAR_POOL`
-  of 10 in `assets/avatars/`, chosen in `avatarDlg`, stored in localStorage `icicle.avatars`;
+  of 10 in `assets/avatars/`, chosen in `avatarDlg`, stored in localStorage `athena.avatars`;
   avatars are a frontend-only mechanism (not a backend field).
 - **Settings**: tabs Gameplay / Launcher / Mods / Advanced. Gameplay: difficulty
   (bot/easy/medium/hard/variety/zerobuild + descriptions), Number of bots, Bot names (textarea,
-  saved to localStorage `icicle.botNames`), Edit on release (config `edit_on_release`),
+  saved to localStorage `athena.botNames`), Edit on release (config `edit_on_release`),
   Reset on release, FOV range + numeric input. Launcher: V-Bucks overload, Free Shop,
   Performance mode. Mods: Building (Edit on release, Reset on release, Turbo build), Movement
   (Sprint by default, Auto run + bind select). Advanced: paths (runtime_dir, users_dir, game_dir,
@@ -120,7 +120,7 @@ Runtime paths outside the repo (defaults in `Config`):
   `edit_on_release`, paths/ports, difficulty, bots and build paths reach config.
 - Window chrome: rail (4+1 icons, sliding `.rail-thumb`), topbar drag strip (22px), minimise and
   close (no maximise — window is fixed size). DWM corner radius set in Rust (`DWMWCP_ROUND`).
-  GlazeWM config (`~/.glzr/glazewm/config.yaml`) ignores the `Icicle` process (no border/tiling).
+  GlazeWM config (`~/.glzr/glazewm/config.yaml`) ignores the `Athena` process (no border/tiling).
 - CSS conventions: uniform rounded corners; ghost buttons use the same inset border
   `rgba(255,255,255,.16)` as pills/segmented/switches; danger-button convention for destructive
   actions; `[hidden]{display:none!important}` guard.
@@ -133,7 +133,7 @@ Runtime paths outside the repo (defaults in `Config`):
 - Tauri commands: `config_get`, `config_set`, `builds`, `pick_build_dir`, `validate_build`,
   `open_url`, `players`, `start_services`, `create_player`, `delete_player`, `player_stats`,
   `launch`, `stop_all`, `status`.
-- Config fields (`Config`, `%APPDATA%\Icicle\config.json`): `runtime_dir`, `game_dir`,
+- Config fields (`Config`, `%APPDATA%\Athena\config.json`): `runtime_dir`, `game_dir`,
   `node_exe`, `users_dir`, `logs_dir`, `mongo_port` (27028), `backend_port` (3551),
   `matchmaker_port` (6969), `xmpp_port` (70), `difficulty` ("mixed"), `bots_min`/`bots_max` (99),
   `edit_on_release` (true), `dlls_dir`, `builds_dir` (`C:\Users\James\Games`),
@@ -189,12 +189,12 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
    `-UserDir=<users_dir>` (+ `-SyndicateEditOnRelease=1` if configured). Spawned
    `CREATE_SUSPENDED`. **Cobalt injection**: `inject_suspended` (local `LoadLibraryW` address is
    valid in the target — system DLLs share one ASLR base per boot), wait for
-   `%TEMP%\icicle-cobalt-ready-<pid>.txt` (cobalt writes it right after the curl hook installs;
+   `%TEMP%\athena-cobalt-ready-<pid>.txt` (cobalt writes it right after the curl hook installs;
    45s cap), `NtResumeProcess`, hide console windows. Then inject early client mods
    (`SyndicateClient.dll`, `SyndicatePadAssist.dll`), wait for engine-init total-time line AND
    `[UOnlineAccountCommon::ContinueLoggingIn] ... (Completed)` (150s cap; break on
    `[UOnlineAccountCommon::AbortLoggingIn]` → abort/retry). Then late mods if present:
-   `console.dll`, `SyndicateConsoleRecovery.dll`, `SyndicateMenu.dll`. `ICICLE_SKIP_MODS` env
+   `console.dll`, `SyndicateConsoleRecovery.dll`, `SyndicateMenu.dll`. `ATHENA_SKIP_MODS` env
    (comma-separated) skips named client mods for bisecting; cobalt is never skippable.
 8. **`watch_session` thread**: tails the client log for `/Game/Athena/Maps/Athena_Terrain`
    (match entered) and `Browse: /Game/Maps/Frontend?closed` (back at lobby), plus
@@ -211,7 +211,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 
 - `cobalt.dll` (from `src/cobalt`) — SSL/curl redirect hook; timing log `%TEMP%\cobalt-timing.log`
   (`main-start`, `curl-hook-done`, `event-signalled`, `init-done`); writes ready file after hook
-  install. Under Icicle its console is hidden (`CREATE_NO_WINDOW`, stdout redirected) — use the
+  install. Under Athena its console is hidden (`CREATE_NO_WINDOW`, stdout redirected) — use the
   timing/ready files, never expect stdout.
 - `Erbium.dll` — game server logic injected into the headless host (from merged
   `src/syndicate/SyndicateClassic/game-server/Erbium/`).
@@ -225,7 +225,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 
 ## 4. Build & deploy workflow
 
-- **Launcher**: `cd src/launcher && cargo build --release` → `target/release/icicle.exe`; kill
+- **Launcher**: `cd src/launcher && cargo build --release` → `target/release/athena.exe`; kill
   `Athena.exe`, copy over `dev/Athena.exe`, start it. Frontend is embedded at build time.
   MSVC BuildTools 2022 present; VS MSBuild at
   `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe`.
@@ -239,14 +239,14 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
     `game-server/SyndicateStudio/SyndicateStudio.vcxproj`.
   - Cobalt: `src/cobalt/Cobalt.sln` (Release x64) → `cobalt.dll`.
 - **Runtime patches**: the live backend is `C:\Users\James\Apps\SnowLauncherB6\Runtime`. It has an
-  `.icicle-backup` and a keep-alive patch (`src/index.js:168-169`
+  `.athena-backup` and a keep-alive patch (`src/index.js:168-169`
   `httpServer.keepAliveTimeout = 120000; httpServer.headersTimeout = 121000;` — fixes 5s Node
   keep-alive closing pooled libcurl connections → `ECONNRESET` on `profileToken/verify` →
   stuck QoS). The repo copy `src/syndicate/SyndicateClassic/backend/src/index.js` differs (older,
   lacks `proxyLobby`) and is NOT patched with that fix.
 - **Runtime test**: `dev/Athena.exe --launch <username>` headless. Logs at
-  `%APPDATA%\Icicle\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
-- **Bisect env**: `ICICLE_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
+  `%APPDATA%\Athena\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
+- **Bisect env**: `ATHENA_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
 
 ## 5. Design / prototyping workflow
 
@@ -287,7 +287,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - The backend has an uncaughtException/unhandledRejection guard and own log file
   (`syndicateConsoleLog`).
 - `Fortnite.js` is the game-facing route (`/fortnite/api/game/v2/profile/*`: QueryProfile, locker
-  slot ops, purchases, quest rewards, STW hero equipping). Icicle only drives `/launcher/*`.
+  slot ops, purchases, quest rewards, STW hero equipping). Athena only drives `/launcher/*`.
 
 ### 6.2 Settings split — launch args vs backend
 
@@ -302,13 +302,13 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 ### 6.3 Discord auth
 
 - No Discord auth whatsoever (owner m00099): backend-level bypass via `SNOW_DISCORD_AUTH` unset;
-  Icicle is its own launcher so no TesterGate, no snow-relay, no UI/gate.
+  Athena is its own launcher so no TesterGate, no snow-relay, no UI/gate.
 
 ### 6.4 Avatars
 
 - No typed backend avatar field (profile schema opaque). Avatar is a frontend file mechanism;
   currently implemented in the app as a picker over `assets/avatars/*.png` stored in
-  localStorage (`icicle.avatars`). The game-side write path (UserDir) was not needed/confirmed;
+  localStorage (`athena.avatars`). The game-side write path (UserDir) was not needed/confirmed;
   treat as frontend-only until proven otherwise.
 
 ### 6.5 Upstream stack map + licensing
@@ -337,14 +337,14 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - **Cobalt first-launch "Checking for updates" hang** — fixed. Root cause measured: cobalt init
   ~0.5s, but remote `LoadLibraryW` into the running game ~6s cold; splash update check escaped to
   Epic first. Fix: spawn client `CREATE_SUSPENDED`, inject cobalt via `inject_suspended` (local
-  LoadLibraryW VA; await `%TEMP%\icicle-cobalt-ready-<pid>.txt`), then `NtResumeProcess`.
+  LoadLibraryW VA; await `%TEMP%\athena-cobalt-ready-<pid>.txt`), then `NtResumeProcess`.
   Dead ends not to repeat: pre-reading the dll does not help; thread-snapshot resume
   (`initial_thread` empty on suspended process); ready-event after exit hook (dies on null
   patterns on 10.40).
 - **Phantom second window** — host process renders its own (hidden) window; client UE splash
   lingers during load. Fix: host spawn suspended, `hide_windows_thread` armed before resume;
   client windows hidden after cobalt injection.
-- **Client crash ~15s after return-to-lobby** — bisected via `ICICLE_SKIP_MODS`: culprit
+- **Client crash ~15s after return-to-lobby** — bisected via `ATHENA_SKIP_MODS`: culprit
   `SyndicateClient.dll` fast-settings-save tick (`FastSettingsSaveTick`, `SyndicateClient.cpp:257-270`)
   using hardcoded 10.40 offsets (0x348/0x6CE/0x6D4/0x6F0) for fields that are non-reflected on
   every build. Gated by `settings-save-on.txt` in ProjectTilted — flag OFF for now; SyndicateClient
@@ -375,12 +375,12 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - **Find-build modal/old picker** — removed in-app modal; native IFileDialog folder picker;
   validation errors shown via native MessageBox (`show_error_box`).
 - **Stats grid overflowing / By mode dead space** — grid 161..381, By mode auto-height starting y=395; added per-mode Win rate + K/D columns (6 cells/row).
-- **GlazeWM border on Icicle** — ignore rule for `Icicle` added to
+- **GlazeWM border on Athena** — ignore rule for `Athena` added to
   `C:\Users\James\.glzr\glazewm\config.yaml`.
 - **Founding-foundation fixes (m00150)**: client gets `-UserDir`; `status` prunes exited children
   and Play state tracks live `owned`; `create_player` calls `/launcher/quick` and refreshes;
   `players` returns `[]` when backend is down + explicit `start_services`; single-instance port
-  49731; config/wordmark renamed to Icicle (mongo dbpath kept).
+  49731; config/wordmark renamed to Athena (mongo dbpath kept).
 
 ## 8. Open items / unresolved
 
@@ -394,7 +394,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
     before the frontend loaded`, no crash log; retry loop up to 3). Causes not yet pinned down.
   - client stalling at `ContinueLoggingIn` (no `Completed`) waiting on a backend response.
   - investigate: why 10.40 is intermittent vs 1.8.2 stable. Keep logs per session; check
-    `%APPDATA%\Icicle\Logs\launcher.log`, session `host.log`/`client.log`, backend stdout.
+    `%APPDATA%\Athena\Logs\launcher.log`, session `host.log`/`client.log`, backend stdout.
 - **Local-login watchdog** — if `ContinueLoggingIn ... (Completed)` never appears, currently waits
   150s then injects late modules anyway. Wanted: kill client and retry/stop sooner.
 - **Lobby character missing / empty pedestal** — unlock-all profiles store prefixed ids
@@ -452,7 +452,7 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
 - [ ] Save the World support (long-term; backend has `stwhero/*`, `stwskins/*`; Lawin supports
       STW). Owner m00146.
 - [ ] Bot behaviour / realistic human-like bots (hardest; long-term, maybe separate project
-      `icicle-bots`). Ignored for now.
+      `athena-bots`). Ignored for now.
 - [ ] Node version: upgrade to latest LTS (node 26 at time of note; node stays, backend is node).
 - [ ] Settings resetting on close (look dampening and turn time boost resetting) — low priority.
 - [ ] Statistics/progression extras: graph / play-time trend (fortnite.gg / Fortnite Tracker are
@@ -465,7 +465,7 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
 ## 10. Key constraints (do not violate)
 
 - Keep all `/launcher/*` HTTP in Rust, never the webview (Origin header → 403).
-- **No network at runtime**: Icicle should not hit external services. Stats stored locally;
+- **No network at runtime**: Athena should not hit external services. Stats stored locally;
   fortnite.gg / Fortnite Tracker are design references only. No Discord auth. (rebootfn download
   links only via user-clicked `open_url`.)
 - **Personal use only, no distribution**.
@@ -480,7 +480,7 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
 - Target all Chapter 1 / 2 builds; no hardcoded per-build offsets (ErbiumClient FastSettingsSaveTick
   is the known exception to audit/remove).
 - v1 rule was "don't fork Syndicate broadly"; current direction is a full frontend/backend combo
-  with changes to Syndicate to fit Icicle's goals — no-fork is not permanent.
+  with changes to Syndicate to fit Athena's goals — no-fork is not permanent.
 - `SyndicateClient.dll` / `SyndicateMenu.dll` / `SyndicateConsoleRecovery.dll` / PadAssist roles
   are load-bearing — don't drop without re-running the bisect notes in §7.
 - Prefer measured root causes over guesses (cobalt timing log, session logs, bisect env).

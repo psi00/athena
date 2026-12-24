@@ -58,7 +58,7 @@ impl Default for Config {
             game_dir: r"C:\Users\James\Games\Fortnite-10.40\windows-10.40\10.40".into(),
             node_exe: "node.exe".into(),
             users_dir: r"C:\Users\James\Apps\SnowLauncherB6\Runtime\Server\UserData".into(),
-            logs_dir: r"C:\Users\James\AppData\Roaming\Icicle\Logs".into(),
+            logs_dir: r"C:\Users\James\AppData\Roaming\Athena\Logs".into(),
             mongo_port: 27028,
             backend_port: 3551,
             matchmaker_port: 6969,
@@ -93,7 +93,7 @@ struct AppState {
 
 fn config_path() -> PathBuf {
     let appdata = std::env::var("APPDATA").unwrap_or_else(|_| r"C:\Users\James\AppData\Roaming".into());
-    PathBuf::from(appdata).join("Icicle").join("config.json")
+    PathBuf::from(appdata).join("Athena").join("config.json")
 }
 
 /// One launcher instance at a time: hold a localhost port for the life of the process.
@@ -417,7 +417,7 @@ mod inject {
 
     /// Wait for cobalt to signal that its curl hook is installed.
     pub fn wait_ready(pid: u32, timeout: Duration) -> bool {
-        let name = wide(&format!("IcicleCobaltReady{pid}"));
+        let name = wide(&format!("AthenaCobaltReady{pid}"));
         let start = Instant::now();
         loop {
             unsafe {
@@ -438,7 +438,7 @@ mod inject {
 
     /// Poll for cobalt's ready file (written once its curl hook is live).
     pub fn wait_ready_file(pid: u32, timeout: Duration) -> bool {
-        let path = std::env::temp_dir().join(format!("icicle-cobalt-ready-{pid}.txt"));
+        let path = std::env::temp_dir().join(format!("athena-cobalt-ready-{pid}.txt"));
         let start = Instant::now();
         loop {
             if path.exists() {
@@ -1741,7 +1741,7 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
     // measured ~6s against early engine init, while cobalt's own hook
     // install is ~0.5s. The dud client then sits at "Checking for updates"
     // until the login-abort retry respawns everything (~1 min of churn).
-    let ready_file = std::env::temp_dir().join(format!("icicle-cobalt-ready-{client_pid}.txt"));
+    let ready_file = std::env::temp_dir().join(format!("athena-cobalt-ready-{client_pid}.txt"));
     let _ = std::fs::remove_file(&ready_file);
     if inject::process_alive(client_pid) {
         log_line(app, "game: loading cobalt.dll");
@@ -1768,9 +1768,9 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
         // Cobalt's AllocConsole opens a visible desktop console window; hide
         // it (its output still goes to the redirected stdout log).
         inject::hide_windows_thread(client_pid, true);
-        // ICICLE_SKIP_MODS: comma-separated dll names to skip injecting (bisecting
+        // ATHENA_SKIP_MODS: comma-separated dll names to skip injecting (bisecting
         // which client mod crashes on lobby return). Cobalt is never skippable.
-        let skip_mods: Vec<String> = std::env::var("ICICLE_SKIP_MODS")
+        let skip_mods: Vec<String> = std::env::var("ATHENA_SKIP_MODS")
             .unwrap_or_default()
             .split(',')
             .map(|s| s.trim().to_string())
@@ -1786,7 +1786,7 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
         // Global fix: sigscan-probe the offsets per build (Erbium pattern) or drop.
         for module in ["SyndicateClient.dll", "SyndicatePadAssist.dll"] {
             if skip_mod(module) {
-                log_line(app, format!("game: skipping {module} (ICICLE_SKIP_MODS)"));
+                log_line(app, format!("game: skipping {module} (ATHENA_SKIP_MODS)"));
                 continue;
             }
             if inject::process_alive(client_pid) {
@@ -1845,7 +1845,7 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
         for module in ["console.dll", "SyndicateConsoleRecovery.dll", "SyndicateMenu.dll"] {
             let path = dlls.join(module);
             if skip_mod(module) {
-                log_line(app, format!("game: skipping {module} (ICICLE_SKIP_MODS)"));
+                log_line(app, format!("game: skipping {module} (ATHENA_SKIP_MODS)"));
                 continue;
             }
             if path.exists() && inject::process_alive(client_pid) {

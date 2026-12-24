@@ -6,7 +6,7 @@ const mockCfg = {
   game_dir: "C:\\Users\\James\\Games\\Fortnite-10.40\\windows-10.40\\10.40",
   node_exe: "node.exe",
   users_dir: "C:\\Users\\James\\Apps\\SnowLauncherB6\\Runtime\\Server\\UserData",
-  logs_dir: "C:\\Users\\James\\AppData\\Roaming\\Icicle\\Logs",
+  logs_dir: "C:\\Users\\James\\AppData\\Roaming\\Athena\\Logs",
   mongo_port: 27028,
   backend_port: 3551,
   matchmaker_port: 6969,
@@ -100,7 +100,7 @@ const AVATAR_POOL = [
   "red_knight", "renegade_raider", "sparkle_specialist", "the_reaper", "the_visitor",
 ];
 let userAvatars = {};
-try { userAvatars = JSON.parse(localStorage.getItem("icicle.avatars") || "{}"); } catch {}
+try { userAvatars = JSON.parse(localStorage.getItem("athena.avatars") || "{}"); } catch {}
 
 function log(msg) {
   const stamp = new Date().toLocaleTimeString([], { hour12: false });
@@ -131,7 +131,7 @@ function avatarFor(name) {
   return AVATARS[key] || null;
 }
 function persistAvatars() {
-  try { localStorage.setItem("icicle.avatars", JSON.stringify(userAvatars)); } catch {}
+  try { localStorage.setItem("athena.avatars", JSON.stringify(userAvatars)); } catch {}
 }
 function saveAvatar(name, value) {
   const key = name.toLowerCase();
@@ -268,7 +268,7 @@ function openEditProfile(name) {
 
 function select(name) {
   state.selected = name;
-  try { localStorage.setItem("icicle.selected", name); } catch {}
+  try { localStorage.setItem("athena.selected", name); } catch {}
   renderProfiles();
   if (document.querySelector('.pane[data-pane="profiles"]').classList.contains("active")) renderProfilePane();
   applyStatus();
@@ -914,7 +914,7 @@ el("libPlay").addEventListener("click", () => {
 
 /* ---------- find build modal ---------- */
 function buildPaths() {
-  try { return JSON.parse(localStorage.getItem("icicle.buildPaths") || "{}"); } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem("athena.buildPaths") || "{}"); } catch { return {}; }
 }
 async function findBuild() {
   let path = null;
@@ -924,7 +924,7 @@ async function findBuild() {
   try { version = await invoke("validate_build", { path }); } catch { return; } // Rust shows the error box
   const paths = buildPaths();
   paths[version] = path;
-  try { localStorage.setItem("icicle.buildPaths", JSON.stringify(paths)); } catch {}
+  try { localStorage.setItem("athena.buildPaths", JSON.stringify(paths)); } catch {}
   installedVersions.add(version);
   saveCfg({ build_paths: { ...((state.cfg && state.cfg.build_paths) || {}), [version]: path } });
   const s = SEASONS.find((x) => x.version === version);
@@ -1071,7 +1071,7 @@ el("editProfileForm").addEventListener("submit", async (e) => {
       if (detailName === oldName) detailName = next;
       avatarTarget = next;
       state.players = Array.isArray(list) ? list : state.players.map((n) => n === oldName ? next : n);
-      try { localStorage.setItem("icicle.selected", state.selected || ""); } catch {}
+      try { localStorage.setItem("athena.selected", state.selected || ""); } catch {}
     }
     saveAvatar(finalName, editProfileSelection);
     const mode = segModeValue(el("editModeSeg"));
@@ -1119,7 +1119,7 @@ function applyPlayers(names) {
   state.players = Array.isArray(names) ? names : [];
   state.mostPlayed = state.players[0] || null;
   let saved = null;
-  try { saved = localStorage.getItem("icicle.selected"); } catch {}
+  try { saved = localStorage.getItem("athena.selected"); } catch {}
   state.selected = state.players.includes(saved) ? saved : (state.players[0] || null);
 }
 

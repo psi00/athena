@@ -226,7 +226,7 @@ DWORD WINAPI Main(LPVOID)
     // the curl hook above is already in play.
     {
         char eventName[64];
-        wsprintfA(eventName, "IcicleCobaltReady%lu", GetCurrentProcessId());
+        wsprintfA(eventName, "AthenaCobaltReady%lu", GetCurrentProcessId());
         HANDLE hEvent = CreateEventA(nullptr, TRUE, FALSE, eventName);
         if (hEvent)
         {
@@ -238,7 +238,7 @@ DWORD WINAPI Main(LPVOID)
         // unreliable (launcher never saw this one), files just work. The
         // launcher spawns the game suspended and resumes it once this lands.
         char readyPath[MAX_PATH];
-        wsprintfA(readyPath, "C:\\Users\\James\\AppData\\Local\\Temp\\icicle-cobalt-ready-%lu.txt", GetCurrentProcessId());
+        wsprintfA(readyPath, "C:\\Users\\James\\AppData\\Local\\Temp\\athena-cobalt-ready-%lu.txt", GetCurrentProcessId());
         HANDLE hFile = CreateFileA(readyPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (hFile != INVALID_HANDLE_VALUE)
         {
