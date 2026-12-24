@@ -1,0 +1,32 @@
+# Build outputs
+/src/launcher/target/
+/dev/build/
+/dev/dlls/
+/dev/Athena.exe
+
+# Visual Studio / MSVC artifacts
+**/x64/
+**/Win32/
+**/Release/
+**/Debug/
+**/obj/
+**/bin/
+**/*.obj
+**/*.pdb
+**/*.ilk
+**/*.tlog
+**/*.ipdb
+**/*.iobj
+**/*.pch
+**/*.log
+.vs/
+
+# Node
+**/node_modules/
+
+# Runtime scratch / screenshots
+scripts/*.png
+dev/paktools/*.png
+dev/paktools/out/
+__pycache__/
+*.pyc

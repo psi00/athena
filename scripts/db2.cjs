@@ -1,0 +1,21 @@
+const { MongoClient } = require('C:/Users/James/Apps/SnowLauncherB6/Runtime/node_modules/mongodb');
+(async () => {
+  const client = new MongoClient('mongodb://127.0.0.1:27028');
+  await client.connect();
+  const db = client.db('project_tilted');
+  const u = await db.collection('users').findOne({ username: process.argv[2] || 'ginger' });
+  const doc = await db.collection('profiles').findOne({ accountId: u.accountId });
+  const cc = doc.profiles.common_core;
+  console.log('favorite_character:', JSON.stringify(cc.favorite_character));
+  console.log('favorite_backpack:', JSON.stringify(cc.favorite_backpack));
+  console.log('favorite_dance:', JSON.stringify(cc.favorite_dance));
+  console.log('stats attrs keys:', Object.keys(cc.stats?.attributes || {}).slice(0, 30).join(','));
+  const lk = doc.profiles.athena;
+  console.log('athena keys:', Object.keys(lk || {}).slice(0, 40).join(','));
+  const items = cc.items || {};
+  const keys = Object.keys(items);
+  console.log('items:', keys.length, 'prefixed:', keys.filter(k => k.startsWith('tilted_unlockall')).length);
+  const k246 = keys.filter(k => String(items[k]?.templateId || '').toLowerCase().includes('cid_246'));
+  console.log('cid_246 keys:', k246.slice(0, 3), k246.length ? items[k246[0]] : null);
+  await client.close();
+})().catch(e => { console.error(e); process.exit(1); });

@@ -1,0 +1,486 @@
+# Icicle — agents.md
+
+Personal frontend ("Icicle") for bot play in old Fortnite builds (Chapter 1 / Chapter 2 seasons),
+replacing **Project Snow**. Icicle is a Tauri/Rust launcher driving the Syndicate backend +
+Erbium/Cobalt game-side DLLs. This file is the single source of truth: architecture, build/deploy
+workflow, design process, findings, known issues, roadmap, constraints.
+
+---
+
+## 1. Goal and context
+
+- **Project Snow** is what Icicle replaces: launcher for old Fortnite builds. Complaints: poor UI,
+  developer attitude, and it's a frontend over already-existing backends (Syndicate, erbium/cobalt
+  style stacks).
+- **Icicle** = own launcher frontend + Rust orchestration over the existing stack. Motivation:
+  control over UI, not depending on Snow's release schedule / maintainers. Personal project;
+  constraint is time, not skill.
+- **Decision (settled):** Icicle = Tauri/Rust launcher driving the **Syndicate backend** + the
+  local `Erbium.dll` / `cobalt.dll` / Syndicate client mods. No Snow exe, no exe patching, no
+  snow-relay. Modern target: **all Chapter 1 / 2 builds**, no hardcoded 10.40 offset fallbacks
+  (owner, m00099-era; confirmed when auditing ErbiumClient).
+- **Personal use only, no distribution** (owner, m00124) — GPL-3.0 upstreams (Lawin/Erbium) are
+  fine as-is. Revisit licensing only if distribution becomes a goal.
+
+## 2. Repo layout (current)
+
+```
+project-icicle/
+  agents.md
+  src/
+    launcher/              Rust/Tauri v2 app (package `icicle`)
+      src/main.rs          ~2,000-line single file: config, inject module, process
+                           supervision, launch flow, host recycle, Tauri commands
+      tauri.conf.json      window 980x660, resizable:false, decorations:false,
+                           transparent:true, withGlobalTauri, frontendDist ../frontend
+      build.rs, capabilities/, icons/, Cargo.toml
+    frontend/              plain HTML/CSS/JS, no bundler; embedded at build time
+      index.html / app.js / styles.css / assets/
+    cobalt/                Cobalt source (git checkout; Cobalt.sln, Cobalt/Cobalt.vcxproj)
+    erbium/                upstream plooshi/Erbium source copy (reference only; build
+                           from the merged tree below)
+    syndicate/             Syndicate Classic + components copy
+      SyndicateClassic/
+        backend/           node backend (`src/index.js`, Routes/launcher.js,
+                           Utils/syndicateCareerCore.js, Matchmaker/)
+        game-server/
+          Erbium/          CANONICAL merged Erbium source (build this)
+          ErbiumClient/    SyndicateClient.vcxproj -> SyndicateClient.dll
+          SyndicateStudio/ SyndicateStudio.vcxproj -> SyndicateStudio.dll
+        build-scripts/     upstream scripts (build-erbium.ps1 etc.)
+      ServerAndConsole/    Legacy `10.40.vcxproj` -> SyndicateConsoleRecovery.dll /
+                           Syndicate1040.dll; includes SyndicatePadAssist.vcxproj
+      SyndicateMenu/       SyndicateMenu.vcxproj -> SyndicateMenu.dll
+  dev/
+    Athena.exe             deployed launcher binary (copied from src/launcher/target)
+    dlls/                  runtime DLLs injected by the launcher (source of truth for run)
+    build/<module>/{int,out}  MSBuild intermediates/outputs + <module>.log
+    scratch.md             owner to-do (see §9)
+  scripts/                 dev screenshots, cu.py, db*.cjs, fav.cjs
+```
+
+Runtime paths outside the repo (defaults in `Config`):
+
+- `%APPDATA%\Icicle\config.json` — config.
+- `%APPDATA%\Icicle\Logs\launcher.log` — launcher log (also emitted to the UI `log` event).
+  Per-child stdio: `game-stdout.log`, `host-stdout.log`, `backend-stdout.log`,
+  `matchmaker-stdout.log`, `mongod-stdout.log`. Per-session dirs: `Logs\<unix>-<hex>/` with
+  `host.log` / `host-<N>.log`, `client.log`.
+- `C:\Users\James\Apps\SnowLauncherB6\Runtime` — Syndicate backend runtime (`runtime_dir`);
+  mongod dbpath `%LOCALAPPDATA%\SyndicateLauncher\SyndicateDatabase` (kept so existing profiles
+  are not orphaned).
+- `C:\Users\James\Games` — builds dir; `Fortnite-<version>\...` folders (1.8.2 and 10.40 on disk).
+- `Runtime\Server\` — launcher↔backend↔host state: `active-build.json`, `ready.pid`,
+  `restart.request`, `server.json`, `locker\`.
+
+## 3. Architecture
+
+### 3.1 Frontend (`src/frontend/`)
+
+- Plain HTML/CSS/JS, no bundler. `app.js` talks to Rust via `window.__TAURI__.core.invoke` and
+  `window.__TAURI__.event.listen`, with a built-in `mock` for opening in a browser.
+- **Important:** Tauri embeds `../frontend` into the exe at build time (brotli). Frontend edits
+  only take effect after `cargo build --release` + redeploy of `dev/Athena.exe`.
+- **Panes** (rail buttons `data-pane`): `play`, `library`, `statistics`, `profiles`, `settings`.
+  Dialogs: `consoleDlg` (sheet), `newPlayerDlg`, `avatarDlg`, `deletePlayerDlg`.
+- **Play**: keyart stage, season chip (`Chapter 1 Season X (10.40)`, auto-width pill),
+  title lines, Play/Stop button, Console button, profiles aside, status line.
+- **Library**: `SEASONS` catalog in `app.js` — C1 entries P (1.7.2) through X (10.40), each with
+  chapter, name, version, dates, tagline, title, desc, keyart, rebootfn download URL (note: Ch2
+  taglines/dates are a code comment; C2 has the chapter segmented stub only, no keyarts/data yet).
+  Canvas pill carousel: windowed to 5 visible pills, arrow scrolling, wraps around (render copies
+  follow scroll position — fixed `repBase` bug), selecting persists `selected_build`.
+  Detail actions: installed → **Select build** + Find build; not installed → Download + Find build.
+  Download opens the rebootfn URL in the browser (`open_url`, allowlisted to
+  `https://builds.rebootfn.org/`); in-app download manager deferred. Find build → native
+  `IFileDialog` folder picker (`pick_build_dir`) → `validate_build` (FortniteGame + Engine dirs +
+  exe; version from `Fortnite-<version>` ancestor) → stored in localStorage `icicle.buildPaths`
+  and config `build_paths`. Installed state derives from the `builds` command. A `libProgress`
+  bar exists for the future download manager.
+- **Season theming**: `extractAccent()` samples the season keyart canvas → HSL → CSS `--accent`
+  animated (`animateAccent`); chip/title/rail/button/borders follow accent. Selected player card
+  border + avatar ring and the console icon terminal stroke use `var(--accent)`.
+- **Statistics**: wins bar (Wins / Top 3/5/10 / Top 6/12/25 / Total Matches); 3×2 grid
+  (Win %, Wins, K/D, Deaths, Kills, Playtime); By mode panel (Solo/Duo/Squad × Matches, Wins,
+  Deaths, Kills, Win rate, K/D; auto-height, starts y=395; grid 161..381). Data from
+  `player_stats`; no backend → dashes.
+- **Profiles**: split editor — list + detail (avatar, name, progression mode segmented
+  unlock all / progression, Edit profile, playtime/sessions/kills). Avatars: `AVATAR_POOL`
+  of 10 in `assets/avatars/`, chosen in `avatarDlg`, stored in localStorage `icicle.avatars`;
+  avatars are a frontend-only mechanism (not a backend field).
+- **Settings**: tabs Gameplay / Launcher / Mods / Advanced. Gameplay: difficulty
+  (bot/easy/medium/hard/variety/zerobuild + descriptions), Number of bots, Bot names (textarea,
+  saved to localStorage `icicle.botNames`), Edit on release (config `edit_on_release`),
+  Reset on release, FOV range + numeric input. Launcher: V-Bucks overload, Free Shop,
+  Performance mode. Mods: Building (Edit on release, Reset on release, Turbo build), Movement
+  (Sprint by default, Auto run + bind select). Advanced: paths (runtime_dir, users_dir, game_dir,
+  logs_dir, node_exe) + ports (mongo · backend · matchmaker · xmpp).
+  `localCfg` fields (resetOnRelease, turboBuild, sprintDefault, autoRun, autoRunBind,
+  vbucksOverload, freeShop, performanceMode, fov) are currently frontend-only/unwired — only
+  `edit_on_release`, paths/ports, difficulty, bots and build paths reach config.
+- Window chrome: rail (4+1 icons, sliding `.rail-thumb`), topbar drag strip (22px), minimise and
+  close (no maximise — window is fixed size). DWM corner radius set in Rust (`DWMWCP_ROUND`).
+  GlazeWM config (`~/.glzr/glazewm/config.yaml`) ignores the `Icicle` process (no border/tiling).
+- CSS conventions: uniform rounded corners; ghost buttons use the same inset border
+  `rgba(255,255,255,.16)` as pills/segmented/switches; danger-button convention for destructive
+  actions; `[hidden]{display:none!important}` guard.
+
+### 3.2 Launcher (`src/launcher/src/main.rs`)
+
+- Single instance: binds `127.0.0.1:49731`; second instance exits.
+- Headless test hook: `Athena.exe --launch <username>` runs the launch flow and exits when the
+  game exits.
+- Tauri commands: `config_get`, `config_set`, `builds`, `pick_build_dir`, `validate_build`,
+  `open_url`, `players`, `start_services`, `create_player`, `delete_player`, `player_stats`,
+  `launch`, `stop_all`, `status`.
+- Config fields (`Config`, `%APPDATA%\Icicle\config.json`): `runtime_dir`, `game_dir`,
+  `node_exe`, `users_dir`, `logs_dir`, `mongo_port` (27028), `backend_port` (3551),
+  `matchmaker_port` (6969), `xmpp_port` (70), `difficulty` ("mixed"), `bots_min`/`bots_max` (99),
+  `edit_on_release` (true), `dlls_dir`, `builds_dir` (`C:\Users\James\Games`),
+  `selected_build` ("10.40"), `build_paths` (`HashMap<version, path>`).
+- `builds` scans `builds_dir/Fortnite-*`, `build_paths` keys, and the `Fortnite-*` segment in
+  `game_dir`. `resolve_build_root` checks `build_paths`, then `builds_dir/Fortnite-<version>`
+  (recursive find), then `game_dir`. `main_season_for_version()`: 1.7.x → "0" (pre-season), else
+  major version — passed as `MAIN_SEASON` env at backend spawn only (changing build while the
+  backend is running does not re-env it).
+- **HTTP to the Syndicate backend is always in Rust** (`reqwest` blocking, `no_proxy`) — the
+  backend 403s any `/launcher/*` request carrying an `Origin` header. Never call `/launcher/*`
+  from the webview.
+- Child stdio: all children spawn `CREATE_NO_WINDOW` with stdout/stderr redirected to
+  `Logs\<name>-stdout.log` and stdin null (so crashes have logs; node/backend reasons visible).
+- `stop_all` / launch failure / game exit kills every child the launcher started (mongod =
+  external process killed by pid/named handling in `stop_children`/`kill_named`).
+
+#### Launch flow (`run_launch` → `run_launch_once`)
+
+`run_launch` retries once if the client aborts login (`LOGIN_ABORTED = "Fortnite aborted the local
+login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
+
+1. Resolve build version/path (`selected_version`, `resolve_build_root`), log
+   `build: <version> at <path> (MAIN_SEASON <n>)`; set `cfg.game_dir`.
+2. `ensure_services`: `mongod` 27028 (`Runtime\Dependencies\MongoDB\mongod.exe`), `node src/index.js`
+   backend on 3551 (env `PORT=3551 XMPP_PORT=70 MONGO_URI=mongodb://127.0.0.1:27028/project_tilted
+   MATCHMAKER_IP=127.0.0.1:6969 GAMESERVER_IP=127.0.0.1:7777 MAIN_SEASON=<n> EVENT_TYPE=Arena
+   BACKEND_NAME=Syndicate` + loopback `NO_PROXY`; proxies removed; `SNOW_DISCORD_AUTH` unset),
+   `node Matchmaker/index.js` on 6969. Starting only happens for ports not already listening.
+3. `POST /launcher/quick {username, remember:true}` → session `token` (creates new player);
+   `POST /launcher/exchange` (Bearer token) → `{code}`.
+4. Writes `Runtime\Server\active-build.json {Build: version}`, removes stale `ready.pid`.
+5. Resolve `dlls` dir (`resolve_dlls_dir`: `dev\dlls` next to exe, or `cfg.dlls_dir`). Requires
+   `Erbium.dll`, `cobalt.dll`, `SyndicateClient.dll`, `SyndicatePadAssist.dll`. Pre-reads
+   `cobalt.dll` to warm Defender before the client race.
+6. **Host (`start_host`)**: headless `FortniteClient-Win64-Shipping.exe` spawns
+   `CREATE_SUSPENDED`, `hide_windows_thread(pid,false)` armed, then `NtResumeProcess`. Args:
+   `-epicapp=Fortnite -epicenv=Prod -epiclocale=en-us -epicportal -nullrhi -nosound -nosplash
+   -NoMovie -FORCELOGFLUSH -nothreadtimeout -NoHangDetection
+   -ini:Engine:[Core.System]:HangDuration=0 -LogCmds=... -nobe -fromfl=eac -fltoken=<FLTOKEN>
+   -caldera=<CALDERA> -SyndicateDifficulty -SyndicateBotsMin/Max -abslog=<host.log>
+   -SyndicateServerRun=<hex32> -UserDir`. Env: `TILTED_PLAYLIST=solo`, `TILTED_BOT_COUNT`,
+   `TILTED_BOT_SKILL`, `TILTED_SERVER_READY_FILE`, `TILTED_SERVER_LOG`, `TILTED_TICK_RATE`
+   (60 if ≤30 bots else 30), `TILTED_SERVER_PORT=7777`, `SYNDICATE_SERVER_RUNTIME`,
+   `SYNDICATE_LOCKER_DIR`. Writes `Server/server.json` (Mode solo, Build 10.40 hardcoded there,
+   Skill, Port, Ready). Waits in host log for `Bringing World /Game/Maps/Frontend.Frontend up for
+   play`, settles until LogStreaming/ActivateLevel quiet 3s and frames ticking (blocking loop
+   capped 45s / 120s emergency), injects `Erbium.dll`, then waits until `ready.pid` contains the
+   host pid (300s timeout) and logs `host: island ready after Xs`.
+7. **Client**: `FortniteClient-Win64-Shipping.exe -epicapp=Fortnite -epicenv=Prod -epiclocale=en-us
+   -epicportal -game -AUTH_TYPE=exchangecode -AUTH_LOGIN=unused -AUTH_PASSWORD=<code>
+   -skippatchcheck -USEALLAVAILABLECORES -nosplash` + EAC args + `-abslog=<client.log>` +
+   `-UserDir=<users_dir>` (+ `-SyndicateEditOnRelease=1` if configured). Spawned
+   `CREATE_SUSPENDED`. **Cobalt injection**: `inject_suspended` (local `LoadLibraryW` address is
+   valid in the target — system DLLs share one ASLR base per boot), wait for
+   `%TEMP%\icicle-cobalt-ready-<pid>.txt` (cobalt writes it right after the curl hook installs;
+   45s cap), `NtResumeProcess`, hide console windows. Then inject early client mods
+   (`SyndicateClient.dll`, `SyndicatePadAssist.dll`), wait for engine-init total-time line AND
+   `[UOnlineAccountCommon::ContinueLoggingIn] ... (Completed)` (150s cap; break on
+   `[UOnlineAccountCommon::AbortLoggingIn]` → abort/retry). Then late mods if present:
+   `console.dll`, `SyndicateConsoleRecovery.dll`, `SyndicateMenu.dll`. `ICICLE_SKIP_MODS` env
+   (comma-separated) skips named client mods for bisecting; cobalt is never skippable.
+8. **`watch_session` thread**: tails the client log for `/Game/Athena/Maps/Athena_Terrain`
+   (match entered) and `Browse: /Game/Maps/Frontend?closed` (back at lobby), plus
+   `Server/restart.request` (`<pid> <reason>`: left / eliminated / win). On match end or host
+   death: delay (left 1s, eliminated 5s, win 10s, other 1.5s), `kill_named(host)`, wait port 7777
+   free, `start_host` up to 3 attempts → `next match ready (press Ready in Fortnite)`. Ignores a
+   stale `restart.request` within 20s of match start. On game exit, stops all children.
+
+`find_log` locates a process's real log either at the requested `-abslog` path or by scanning
+`%LOCALAPPDATA%\FortniteGame\Saved\Logs\FortniteGame*.log` for a unique command-line marker
+(10.40 sometimes ignores `-abslog`).
+
+### 3.3 Game-side DLLs (`dev/dlls/`)
+
+- `cobalt.dll` (from `src/cobalt`) — SSL/curl redirect hook; timing log `%TEMP%\cobalt-timing.log`
+  (`main-start`, `curl-hook-done`, `event-signalled`, `init-done`); writes ready file after hook
+  install. Under Icicle its console is hidden (`CREATE_NO_WINDOW`, stdout redirected) — use the
+  timing/ready files, never expect stdout.
+- `Erbium.dll` — game server logic injected into the headless host (from merged
+  `src/syndicate/SyndicateClassic/game-server/Erbium/`).
+- `SyndicateClient.dll` (ErbiumClient) — client mod: edit/reset on release, settings save
+  (`FastSettingsSaveTick`, gated by `settings-save-on.txt`, hardcoded 10.40 offsets — see §7),
+  shared state PadAssist reads.
+- `SyndicatePadAssist.dll` — controller-side edit/turbo input handling (reads shared state).
+- `SyndicateConsoleRecovery.dll` + `SyndicateMenu.dll` — both required: pulling either causes the
+  `NotificationMessage_UnsafeEnvironment_BodyMissingLauncher` ForceLogout dialog on Ready.
+- `Syndicate1040.dll`, `SyndicateStudio.dll`, optional `console.dll`.
+
+## 4. Build & deploy workflow
+
+- **Launcher**: `cd src/launcher && cargo build --release` → `target/release/icicle.exe`; kill
+  `Athena.exe`, copy over `dev/Athena.exe`, start it. Frontend is embedded at build time.
+  MSVC BuildTools 2022 present; VS MSBuild at
+  `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe`.
+- **DLLs** (MSBuild Release x64, `OutDir=dev/build/<module>/out`, `IntDir=dev/build/<module>/int`,
+  logs in `dev/build/<module>.log`, copy outputs into `dev/dlls/`):
+  - Erbium: `src/syndicate/SyndicateClassic/game-server/Erbium/Erbium.vcxproj` (merged tree is
+    canonical; `src/erbium/` is an upstream reference copy — keep only in sync).
+  - Client mods: `game-server/ErbiumClient/SyndicateClient.vcxproj`;
+    `SyndicateMenu/SyndicateMenu.vcxproj`; `ServerAndConsole/10.40.vcxproj`
+    (SyndicateConsoleRecovery / Syndicate1040); `SyndicatePadAssist.vcxproj`;
+    `game-server/SyndicateStudio/SyndicateStudio.vcxproj`.
+  - Cobalt: `src/cobalt/Cobalt.sln` (Release x64) → `cobalt.dll`.
+- **Runtime patches**: the live backend is `C:\Users\James\Apps\SnowLauncherB6\Runtime`. It has an
+  `.icicle-backup` and a keep-alive patch (`src/index.js:168-169`
+  `httpServer.keepAliveTimeout = 120000; httpServer.headersTimeout = 121000;` — fixes 5s Node
+  keep-alive closing pooled libcurl connections → `ECONNRESET` on `profileToken/verify` →
+  stuck QoS). The repo copy `src/syndicate/SyndicateClassic/backend/src/index.js` differs (older,
+  lacks `proxyLobby`) and is NOT patched with that fix.
+- **Runtime test**: `dev/Athena.exe --launch <username>` headless. Logs at
+  `%APPDATA%\Icicle\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
+- **Bisect env**: `ICICLE_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
+
+## 5. Design / prototyping workflow
+
+- **Prototype UI changes in Penpot first** (owner m01440): layout/visual changes are mocked on the
+  `v2 design` Penpot page and owner-verified before being implemented in `src/frontend/`.
+  Penpot MCP tools (`mcp__penpot__*`) are used to inspect/edit boards; export boards to images to
+  compare with the app.
+- Boards follow the launcher shell: `v2 / play`, `v2 / library`, `v2 / statistics`,
+  `v2 / profiles`, `v2 / settings` (gameplay/launcher/mods/advanced pages), states board, variant
+  rows kept below (library button prototypes; archive of rejected profile layouts etc.).
+- Style conventions live in the user's annotations: radius consistent everywhere; cut-off content
+  gets a scrollbar; panes have equal top/bottom padding; no protrusions over the dim scrim edge;
+  danger buttons distinct; no "Cancel" in picker dialogs; modal behaviour mirrors the app.
+- Stats/Profiles/Settings boards are synced to the current frontend; when a board changes, update
+  both Penpot and `src/frontend/`, then rebuild.
+
+## 6. Investigation findings (Syndicate backend & stack)
+
+### 6.1 The backend is complete and reusable
+
+- `src/Routes/launcher.js` `/launcher/*` routes: `resume`, `players`, `quick`, `players/rename`,
+  `players/delete`, `import-legacy`, `register`, `login`, `reset-password`, `logout`, `exchange`,
+  `travel/finish`, `redeem`, `stats`, `achievements`, `achievements/claim`, `menu`, `level`,
+  `unlockall/status`, `unlockall/set`, `extras/set`, plus `import`, `hidedefaults/*`,
+  `hideumbers/*`, `stwhero/*`, `stwskins/*`, `passes/{catalog,purchase}`,
+  `shop/{catalog,purchase}`, `lawin`, `reset`.
+- `POST /launcher/stats` (launcher.js:304): Bearer session → reads
+  `profiles.athena.stats.attributes.tilted_career` (modes solo/duo/squad), returns
+  `{username, modes:{solo,duo,squad,{matches,wins,kills,deaths,seconds,score,top,topWide}}, total}`.
+  Career written by `Utils/syndicateCareerCore.js`; `deaths` increments once per non-win match
+  (place ≥ 2).
+- `POST /launcher/achievements` → achievement progress + `vbucks` (currency:mtx items in
+  `common_core`); `achievements/claim` pays into the wallet under account lock.
+- `POST /launcher/level {season}` → `{season, level, xp, xpToNext, tier}`; seasons 0/1 show the
+  active season; seasons 2..12 supported.
+- `POST /launcher/menu {active}` → `syndicate_menu_active` (stops menu matches counting toward
+  achievements).
+- The backend has an uncaughtException/unhandledRejection guard and own log file
+  (`syndicateConsoleLog`).
+- `Fortnite.js` is the game-facing route (`/fortnite/api/game/v2/profile/*`: QueryProfile, locker
+  slot ops, purchases, quest rewards, STW hero equipping). Icicle only drives `/launcher/*`.
+
+### 6.2 Settings split — launch args vs backend
+
+- Launch-arg settings: difficulty, bots min/max, edit-on-release, FOV (client-side, not backend).
+- Backend extras: `/launcher/extras/set` handles exactly two switches — `vbuckOverload` and
+  `freeShop` (stored on `profiles.common_core.stats.attributes.snow_vbuck_overload` /
+  `snow_free_shop`).
+- The three Snow gameplay toggles (New healing mechanics / Double Pump / Glider Redeploy) are not
+  in the backend, have no launch arg, and were dead UI — **dropped** (decision: never ship dead
+  toggles; revisit only if a build actually implements them).
+
+### 6.3 Discord auth
+
+- No Discord auth whatsoever (owner m00099): backend-level bypass via `SNOW_DISCORD_AUTH` unset;
+  Icicle is its own launcher so no TesterGate, no snow-relay, no UI/gate.
+
+### 6.4 Avatars
+
+- No typed backend avatar field (profile schema opaque). Avatar is a frontend file mechanism;
+  currently implemented in the app as a picker over `assets/avatars/*.png` stored in
+  localStorage (`icicle.avatars`). The game-side write path (UserDir) was not needed/confirmed;
+  treat as frontend-only until proven otherwise.
+
+### 6.5 Upstream stack map + licensing
+
+| Project | What it is | License | Local |
+|---|---|---|---|
+| **LawinServer** (Lawin0129/LawinServer) | JS SP Fortnite backend (BR+STW) | GPL-3.0 | `Runtime/backend/LawinServerSource` |
+| **Erbium** (plooshi/Erbium) | C++ universal gameserver | GPL-3.0 | `src/erbium`, `src/syndicate/.../game-server/Erbium` |
+| **Cobalt** (Milxnor/Cobalt) | C++ universal SSL bypass | BSD-3-Clause | `src/cobalt` |
+| **Sinum** (projectnovafn/Sinum) | C redirector | NOASSERTION | not visible |
+| **Syndicate/Snow** | orchestration + matchmaker + launcher backend | MIT (Lawin-derived GPL) | `Runtime/`, `src/syndicate` |
+
+### 6.6 Builds & downloads
+
+- `builds.rebootfn.org` hosts builds (direct 200s with Content-Length; 1.8.2.rar 7.9GB,
+  10.40.rar 26.5GB). Catalog URLs live in `SEASONS[].url`; Download opens the browser
+  (allowlist `https://builds.rebootfn.org/`).
+- In-app download manager deferred (owner m01977): plan = background reqwest stream → progress
+  events to `libBar`, cancel flag, free-space precheck vs Content-Length, extract via
+  `C:\Windows\System32\tar.exe` (bsdtar supports zip+rar) to `builds_dir/Fortnite-<version>/`,
+  register via `validate_build` path; no resume/hash verify (rebootfn publishes none), delete
+  archive after extract.
+
+## 7. Issues found & fixed (live testing history)
+
+- **Cobalt first-launch "Checking for updates" hang** — fixed. Root cause measured: cobalt init
+  ~0.5s, but remote `LoadLibraryW` into the running game ~6s cold; splash update check escaped to
+  Epic first. Fix: spawn client `CREATE_SUSPENDED`, inject cobalt via `inject_suspended` (local
+  LoadLibraryW VA; await `%TEMP%\icicle-cobalt-ready-<pid>.txt`), then `NtResumeProcess`.
+  Dead ends not to repeat: pre-reading the dll does not help; thread-snapshot resume
+  (`initial_thread` empty on suspended process); ready-event after exit hook (dies on null
+  patterns on 10.40).
+- **Phantom second window** — host process renders its own (hidden) window; client UE splash
+  lingers during load. Fix: host spawn suspended, `hide_windows_thread` armed before resume;
+  client windows hidden after cobalt injection.
+- **Client crash ~15s after return-to-lobby** — bisected via `ICICLE_SKIP_MODS`: culprit
+  `SyndicateClient.dll` fast-settings-save tick (`FastSettingsSaveTick`, `SyndicateClient.cpp:257-270`)
+  using hardcoded 10.40 offsets (0x348/0x6CE/0x6D4/0x6F0) for fields that are non-reflected on
+  every build. Gated by `settings-save-on.txt` in ProjectTilted — flag OFF for now; SyndicateClient
+  re-injected with flag off. Remaining lifecycle notes: Menu + ConsoleRecovery both required
+  (either missing → unsafe-env ForceLogout dialog on Ready); PadAssist not a crasher and carries
+  controller edit/turbo input — keep. Global fix = sigscan-probe offsets per build (Erbium
+  pattern) or drop fast-settings-save; hardcoded offsets unacceptable for C1/C2 targets.
+- **Recycled-host crash in OnDamageServer** — `ABuildingSMActor::OnDamageServer` (0x118) crashed
+  on hosts #2/#3 during island load because `UWorld::GetWorld()` can be null during
+  map transitions. Fix in merged Erbium tree
+  (`src/syndicate/SyndicateClassic/game-server/Erbium/FortniteGame/Private/BuildingSMActor.cpp`):
+  get World once, null-guard World/Actor/GameMode/WeaponData/GameData/Controller/ClassData/Playlist
+  and fall back to `OnDamageServerOG`.
+- **Host-recycle race (Play right after leaving → LOADING stuck)** — fixed in `watch_session`:
+  recycle on client landing on Frontend map and ignore stale `restart.request` within 20s of match
+  start.
+- **Stuck matchmaking (QoS "No region currently set" spin)** — caused by Node 5s keep-alive
+  closing pooled connections libcurl reused → `ECONNRESET` on `profileToken/verify`; patched live
+  Runtime `src/index.js` keepAliveTimeout=120000 / headersTimeout=121000. Repo backend copy is
+  older and unpatched. Watch for a launcher-side stuck-matchmaking recovery.
+- **Multiple Play attempts** — owner reports fixed by the above keep-alive patch (m02046).
+- **Library carousel running off the end when hammering arrows** — fixed: canvas draw copies use
+  `repBase = Math.floor(libX / total)` and render `repBase-1 .. repBase+1`.
+- **Library/topbar dead clicks** — 70px topbar drag strip covered panes at y23; shrunk to a 22px
+  drag strip. `[hidden]` overridden by `display:flex` on `.thumb-tag` → added global
+  `[hidden]{display:none!important}`.
+- **Season chip width mismatch** — fixed: `width: fit-content` + `padding: 0 12px`.
+- **Find-build modal/old picker** — removed in-app modal; native IFileDialog folder picker;
+  validation errors shown via native MessageBox (`show_error_box`).
+- **Stats grid overflowing / By mode dead space** — grid 161..381, By mode auto-height starting y=395; added per-mode Win rate + K/D columns (6 cells/row).
+- **GlazeWM border on Icicle** — ignore rule for `Icicle` added to
+  `C:\Users\James\.glzr\glazewm\config.yaml`.
+- **Founding-foundation fixes (m00150)**: client gets `-UserDir`; `status` prunes exited children
+  and Play state tracks live `owned`; `create_player` calls `/launcher/quick` and refreshes;
+  `players` returns `[]` when backend is down + explicit `start_services`; single-instance port
+  49731; config/wordmark renamed to Icicle (mongo dbpath kept).
+
+## 8. Open items / unresolved
+
+- **Intermittent 10.40 failures** (owner reports S1/1.8.2 flawless; S10 intermittent; "sometimes
+  it works and sometimes it doesn't", m02325/m02420). Current evidence: cobalt itself hooks every
+  session (`cobalt hook live`; init ~0.4s; 6.7s remote vs 0.1s suspended-spawn load — both reach
+  hook live). Remaining failure modes seen:
+  - login abort (`Fortnite aborted the local login` — a concurrent login request slipped past
+    cobalt's page-guard hook to Epic; retry with fresh exchange code normally signs in).
+  - recycled host exiting cleanly before the frontend loaded (`next match failed: host exited
+    before the frontend loaded`, no crash log; retry loop up to 3). Causes not yet pinned down.
+  - client stalling at `ContinueLoggingIn` (no `Completed`) waiting on a backend response.
+  - investigate: why 10.40 is intermittent vs 1.8.2 stable. Keep logs per session; check
+    `%APPDATA%\Icicle\Logs\launcher.log`, session `host.log`/`client.log`, backend stdout.
+- **Local-login watchdog** — if `ContinueLoggingIn ... (Completed)` never appears, currently waits
+  150s then injects late modules anyway. Wanted: kill client and retry/stop sooner.
+- **Lobby character missing / empty pedestal** — unlock-all profiles store prefixed ids
+  (`tilted_unlockall_athenacharacter:cid_246_...`) in `favorite_character`; client pedestal cannot
+  resolve. DB patch applied for `ginger`, result unconfirmed. If it works, normalize the rest
+  (favorite_pickaxe, glider, dance, loadingscreen, contrail) in the launcher.
+- **Host deadlock at FinishWorldInitialization** — intermittent host hang (e.g. pid 20832), no fix.
+- **Settings not wired/persisted** — `resetOnRelease`, `turboBuild`, `sprintDefault`, `autoRun`,
+  `autoRunBind`, `fov`, `vbucksOverload`, `freeShop`, `performanceMode`, `botNames` are
+  frontend-only (not saved to config / not applied to launch args or `/launcher/extras/set`).
+  Backend extras endpoints and launch args exist; wire them.
+- **MAIN_SEASON only applied at backend spawn** — changing build while backend is running does
+  not re-env; consider restarting backend on build change.
+- **Server state `Build` hardcoded "10.40"** in `start_host`'s `server.json` while
+  `active-build.json` uses the selected version.
+- **Partial launch leaks services** — if a later step fails after services start, some paths
+  return errors without `stop_children` (verify all error paths).
+- **Config validation/preflight** — `config_set` accepts any ports/paths; no preflight for
+  collisions, missing dirs, or node exe.
+- **Client game / host**: no explicit host-window ownership check beyond hide timer.
+- **Progression mode UI (`unlock all` / `progression`)** — segmented control exists in Profiles but
+  is not wired to `/launcher/unlockall/{status,set}`; profile stats/sessions mock values remain in
+  the Profile detail pane.
+- **Season catalog** — C1 complete; C2 taglines/dates only in comments (no keyarts/boards/data);
+  S2 has no rebootfn URL. Single C1 catalog; `5.40` mapped under C1S5 (it's the last S6 patch) —
+  fix when entries are added.
+- **In-app download manager** — deferred (§6.6).
+- **Library/Profiles/Stats rail shaky spots** — none known after fixes; stats pane handles
+  backend-down with dashes.
+- **No CI/smoke test** — nice-to-have: boot launcher + backend responds; catch regressions.
+
+## 9. Roadmap / to-dos
+
+Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
+
+- [ ] Proper branding and name for launcher.
+- [ ] Make launch times faster (currently over a minute — unacceptable). Host start takes
+      ~30s+ (log shows frontend load, settle, Erbium, island ready; client splash/cobalt inject).
+- [ ] Launch a working LTM (The End [10.40], Solid Gold, 50v50, The Getaway [5.10]) and make LTMs
+      appear in playlists.
+- [ ] Toggle which LTMs are online at will (enable/disable individual LTM playlists without
+      rebuilding the backend/launcher).
+- [ ] Initialise the Git repository and push to https://github.com/psi00/athena.
+- [ ] Fix/implement reset on release properly.
+- [ ] Proper FOV scalar (ADS also scales) instead of the broken Snow one.
+- [ ] Builder Pro + custom controller binds on old versions (test 1.8.2; Builder Pro pre-season
+      to C1S4, custom controller binds believed S7 — verify).
+- [ ] **LTMs (per-build)** — LTM playlists are assets inside each build's paks; per-version
+      manifest fed into matchmaker mode map. Gates per build: build in matchmaker `playlists.cjs`
+      `requireBuild` allowed list (5.10, 6.20, ...; host+player same version via
+      `active-build.json`); Erbium patterns verified (README: partial 1.7.2–3.3 + 20.00–30.00,
+      mainline between); Cobalt patterns verified. Ticket-based playlists already map `50v50`,
+      `playground`, `arenasolo`, `creative` — LTM = new entries pointing at in-pak playlist assets.
+      10.40 has S10 LTMs on disk (first test target); 1.8.2 predates mature LTMs.
+- [ ] Save the World support (long-term; backend has `stwhero/*`, `stwskins/*`; Lawin supports
+      STW). Owner m00146.
+- [ ] Bot behaviour / realistic human-like bots (hardest; long-term, maybe separate project
+      `icicle-bots`). Ignored for now.
+- [ ] Node version: upgrade to latest LTS (node 26 at time of note; node stays, backend is node).
+- [ ] Settings resetting on close (look dampening and turn time boost resetting) — low priority.
+- [ ] Statistics/progression extras: graph / play-time trend (fortnite.gg / Fortnite Tracker are
+      design refs only, no external network at runtime).
+- [ ] In-app download manager (see §6.6).
+- [ ] FOV / gameplay toggles wiring (§8).
+- [ ] Lobby-return playability verification on current build (repeat cycles).
+- [ ] Test `settings-save-on.txt` flag + SyndicateClient re-injection after the fix (§7).
+
+## 10. Key constraints (do not violate)
+
+- Keep all `/launcher/*` HTTP in Rust, never the webview (Origin header → 403).
+- **No network at runtime**: Icicle should not hit external services. Stats stored locally;
+  fortnite.gg / Fortnite Tracker are design references only. No Discord auth. (rebootfn download
+  links only via user-clicked `open_url`.)
+- **Personal use only, no distribution**.
+- Gameplay/config settings are launch args, not backend calls; the two real backend extras go via
+  `/launcher/extras/set`.
+- Do not ship dead toggles — drop the three unwired gameplay extras; wire a toggle only when a
+  build actually implements it.
+- No bundler for the frontend; keep plain HTML/CSS/JS + browser mock. Remember to rebuild
+  `Athena.exe` after any frontend edit (assets embedded at build time).
+- **Prototype UI changes in Penpot first** (owner m01440): mock on `v2 design` page, owner-verify,
+  then implement in `src/frontend/`.
+- Target all Chapter 1 / 2 builds; no hardcoded per-build offsets (ErbiumClient FastSettingsSaveTick
+  is the known exception to audit/remove).
+- v1 rule was "don't fork Syndicate broadly"; current direction is a full frontend/backend combo
+  with changes to Syndicate to fit Icicle's goals — no-fork is not permanent.
+- `SyndicateClient.dll` / `SyndicateMenu.dll` / `SyndicateConsoleRecovery.dll` / PadAssist roles
+  are load-bearing — don't drop without re-running the bisect notes in §7.
+- Prefer measured root causes over guesses (cobalt timing log, session logs, bisect env).

@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Athena</title>
+  <link rel="icon" type="image/png" href="assets/athena-mark.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="stage" id="stage">
+    <img class="keyart" src="assets/keyart-ch1s10.png" alt="" draggable="false">
+    <img class="keyart keyart-fade" id="keyartFade" src="" alt="" draggable="false">
+    <div class="scrim scrim-bottom" aria-hidden="true"></div>
+    <div class="scrim scrim-right" aria-hidden="true"></div>
+    <div class="scrim scrim-top" aria-hidden="true"></div>
+
+    <header class="topbar" data-tauri-drag-region>
+      <div class="brand" aria-hidden="true">
+        <img src="assets/athena-mark.svg" alt="" draggable="false">
+      </div>
+      <div class="win-controls">
+        <button type="button" class="win-btn" id="minBtn" aria-label="Minimize" title="Minimize">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path d="M3.5 8h9"></path>
+          </svg>
+        </button>
+        <button type="button" class="win-btn close" id="closeBtn" aria-label="Close" title="Close">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path d="m4 4 8 8M12 4l-8 8"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="rail" aria-label="Sections">
+      <span class="rail-thumb" aria-hidden="true"></span>
+      <button type="button" class="rail-btn active" data-pane="play" data-tooltip="Play" aria-label="Play">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="6" x2="10" y1="11" y2="11"></line>
+          <line x1="8" x2="8" y1="9" y2="13"></line>
+          <line x1="15" x2="15.01" y1="12" y2="12"></line>
+          <line x1="18" x2="18.01" y1="10" y2="10"></line>
+          <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"></path>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" data-pane="library" data-tooltip="Library" aria-label="Library">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path>
+          <path d="M12 10v6"></path>
+          <path d="m15 13-3 3-3-3"></path>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" data-pane="statistics" data-tooltip="Statistics" aria-label="Statistics">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 3v16a2 2 0 0 0 2 2h16"></path>
+          <path d="m7 14 4-4 3 3 5-6"></path>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" data-pane="profiles" data-tooltip="Profiles" aria-label="Profiles">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+          <circle cx="12" cy="10" r="3"></circle>
+          <path d="M7 21v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"></path>
+        </svg>
+      </button>
+      <button type="button" class="rail-btn" data-pane="settings" data-tooltip="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+      </button>
+    </nav>
+
+    <section class="pane active" data-pane="play">
+    <h1 class="title">
+      <span class="l1">OUT OF</span>
+      <span class="l2">TIME</span>
+    </h1>
+
+    <button type="button" class="play-btn" id="playBtn" data-mode="idle" aria-label="Play">
+      <span class="face idle">
+        <svg class="play-icon" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5 15 9 1.5 16.5Z"></path></svg>
+        <span>Play</span>
+      </span>
+      <span class="face loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Starting…</span>
+      </span>
+      <span class="face playing">
+        <svg class="stop-icon" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><rect width="14" height="14" rx="3"></rect></svg>
+        <span>Stop</span>
+      </span>
+    </button>
+
+    <button type="button" class="console-btn" id="consoleBtn">
+      <svg viewBox="0 0 20 18" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="2.8" width="16.3" height="12.4" rx="2.5" stroke="rgba(255,255,255,.92)" stroke-width="1.5"></rect>
+        <path class="console-term" d="m6.2 7.2 3 2.9-3 2.9M10.8 12.9h3.8" stroke-width="1.5"></path>
+      </svg>
+      <span>Console</span>
+    </button>
+
+    <aside class="profiles" id="profiles" aria-label="Profiles"></aside>
+    </section>
+
+    <section class="pane" data-pane="library">
+      <div class="seg seg-chapter" role="tablist" aria-label="Chapter">
+        <button type="button" class="seg-btn active" data-chapter="1">Chapter 1</button>
+        <button type="button" class="seg-btn" data-chapter="2">Chapter 2</button>
+      </div>
+      <div class="panel library-panel">
+        <div class="library-text">
+          <h2 class="library-title" id="libTitle">Season X</h2>
+          <p class="library-tagline" id="libTagline">Out of Time</p>
+          <p class="library-dates" id="libDates">Aug 1 – Oct 13, 2019</p>
+          <p class="library-desc" id="libDesc">The original island's final season. Rift zones rewrite familiar places as time collapses.</p>
+          <div class="library-actions" id="libActions">
+            <button type="button" class="btn-p" id="libPlay">Play</button>
+            <button type="button" class="btn-s" id="libSelect">Find build</button>
+          </div>
+          <div class="library-progress" id="libProgress" hidden>
+            <div class="bar"><span id="libBarFill"></span></div>
+            <span id="libBarText">Downloading 62%</span>
+          </div>
+        </div>
+        <div class="library-thumb">
+          <img id="libThumb" src="assets/keyart.png" alt="" draggable="false">
+          <span class="thumb-tag" id="libThumbTag">INSTALLED</span>
+        </div>
+        <div class="library-nav">
+          <button type="button" class="arrow-btn" id="libPrev" aria-label="Previous season">‹</button>
+          <div class="season-pills" id="libPills"><canvas id="libCanvas" aria-label="Season selector"></canvas></div>
+          <button type="button" class="arrow-btn" id="libNext" aria-label="Next season">›</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="pane" data-pane="statistics">
+      <div class="panel stats-winsbar">
+        <div class="winsbar-labels">
+          <span><b>Wins</b> <span id="stBarWins">—</span></span>
+          <span><b>Top 3/5/10</b> <span id="stBarTop">—</span></span>
+          <span><b>Top 6/12/25</b> <span id="stBarTopWide">—</span></span>
+          <span class="winsbar-total">Total Matches <b id="stBarMatches">—</b></span>
+        </div>
+        <div class="winsbar-track">
+          <span class="seg-wins" id="stSegWins"></span><span class="seg-top10" id="stSegTop"></span><span class="seg-top25" id="stSegTopWide"></span>
+        </div>
+      </div>
+      <div class="panel stats-grid">
+        <div class="bigstat"><span class="tick"></span><div><label>Win %</label><strong id="stWinPct">—</strong></div></div>
+        <div class="bigstat"><span class="tick"></span><div><label>Wins</label><strong id="stWins">—</strong></div></div>
+        <div class="bigstat"><span class="tick"></span><div><label>K/D</label><strong id="stKD">—</strong></div></div>
+        <div class="bigstat"><span class="tick"></span><div><label>Deaths</label><strong id="stDeaths">—</strong></div></div>
+        <div class="bigstat"><span class="tick"></span><div><label>Kills</label><strong id="stKills">—</strong></div></div>
+        <div class="bigstat"><span class="tick"></span><div><label>Playtime</label><strong id="stPlaytime">—</strong></div></div>
+      </div>
+      <div class="panel stats-bymode">
+        <h3>By mode</h3>
+        <div class="mode-row" data-mode="solo"><span class="mode-name">Solo</span><div class="mode-cell"><label>Matches</label><strong>—</strong></div><div class="mode-cell"><label>Wins</label><strong>—</strong></div><div class="mode-cell"><label>Deaths</label><strong>—</strong></div><div class="mode-cell"><label>Kills</label><strong>—</strong></div><div class="mode-cell"><label>Win rate</label><strong>—</strong></div><div class="mode-cell"><label>K/D</label><strong>—</strong></div></div>
+        <div class="mode-row" data-mode="duo"><span class="mode-name">Duo</span><div class="mode-cell"><label>Matches</label><strong>—</strong></div><div class="mode-cell"><label>Wins</label><strong>—</strong></div><div class="mode-cell"><label>Deaths</label><strong>—</strong></div><div class="mode-cell"><label>Kills</label><strong>—</strong></div><div class="mode-cell"><label>Win rate</label><strong>—</strong></div><div class="mode-cell"><label>K/D</label><strong>—</strong></div></div>
+        <div class="mode-row" data-mode="squad"><span class="mode-name">Squad</span><div class="mode-cell"><label>Matches</label><strong>—</strong></div><div class="mode-cell"><label>Wins</label><strong>—</strong></div><div class="mode-cell"><label>Deaths</label><strong>—</strong></div><div class="mode-cell"><label>Kills</label><strong>—</strong></div><div class="mode-cell"><label>Win rate</label><strong>—</strong></div><div class="mode-cell"><label>K/D</label><strong>—</strong></div></div>
+      </div>
+    </section>
+
+    <section class="pane" data-pane="profiles">
+      <div class="panel profiles-panel">
+        <div class="profiles-empty" id="profilesEmpty" hidden>
+          <span class="empty-ring" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 21a8 8 0 0 1 13.292-6"></path>
+              <circle cx="10" cy="8" r="5"></circle>
+              <path d="M19 16v6"></path>
+              <path d="M22 19h-6"></path>
+            </svg>
+          </span>
+          <h2>No profiles yet</h2>
+          <p>Create a profile to start playing.</p>
+          <button type="button" class="btn-p profiles-empty-btn" id="emptyNewBtn">+ New profile</button>
+        </div>
+        <div class="profiles-list">
+          <h3>Profiles</h3>
+          <div id="profileRows"></div>
+          <button type="button" class="btn-p profile-new" id="profileNewBtn">+ New profile</button>
+        </div>
+        <div class="profile-detail">
+          <div class="profile-avatar" id="profileAvatar"></div>
+          <h2 id="profileName"></h2>
+          <button type="button" class="btn-p profile-edit" id="profileEditBtn">Edit profile</button>
+          <div class="profile-stats">
+            <div><label>Playtime</label><strong id="profilePlaytime">—</strong></div>
+            <div><label>Matches</label><strong id="profileMatches">—</strong></div>
+            <div><label>Kills</label><strong id="profileKills">—</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pane" data-pane="settings">
+      <div class="tabbar" role="tablist" aria-label="Settings sections">
+        <button type="button" class="tab active" data-tab="bots">Bots</button>
+        <button type="button" class="tab" data-tab="launcher">Launcher</button>
+        <button type="button" class="tab" data-tab="gameplay">Gameplay</button>
+        <button type="button" class="tab" data-tab="advanced">Advanced</button>
+      </div>
+      <div class="panel settings-panel">
+        <div class="settings-page active" data-page="bots">
+          <h3>Match &amp; bots</h3>
+          <label class="grp-label">Difficulty</label>
+          <p class="grp-desc" id="diffDesc">A mix of difficulties that represent a real Fortnite match.</p>
+          <div class="diff-grid" id="diffGrid">
+            <button type="button" data-diff="bot">Bot</button>
+            <button type="button" data-diff="easy">Easy</button>
+            <button type="button" data-diff="medium">Medium</button>
+            <button type="button" data-diff="hard">Hard</button>
+            <button type="button" data-diff="variety">Variety</button>
+            <button type="button" data-diff="zerobuild">Zero Build</button>
+          </div>
+          <hr class="row-sep">
+          <div class="field-row">
+            <div><label class="grp-label">Number of bots</label><p class="grp-desc">Matches are capped at 100 players.</p></div>
+            <input id="botsInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="99">
+          </div>
+          <hr class="row-sep">
+          <label class="grp-label" for="botNames">Bot names</label>
+          <p class="grp-desc">Your own names, one per line — each is given to a random bot in every match.</p>
+          <textarea id="botNames" placeholder="Add a name per line…" spellcheck="false"></textarea>
+          <div class="right-align"><button type="button" class="btn-p btn-save-names" id="saveNamesBtn">Save names</button></div>
+        </div>
+        <div class="settings-page" data-page="launcher">
+          <h3>Extras</h3>
+          <div class="toggle-row"><span>V-Bucks overload</span><button type="button" class="switch" id="vbuckToggle" role="switch" aria-checked="false"><span></span></button></div>
+          <hr class="row-sep">
+          <div class="toggle-row"><span>Free Shop</span><button type="button" class="switch" id="shopToggle" role="switch" aria-checked="false"><span></span></button></div>
+        </div>
+        <div class="settings-page" data-page="advanced">
+          <h3>Paths &amp; ports</h3>
+          <div class="adv-grid">
+            <label>Runtime<input data-cfg="runtime_dir" spellcheck="false"></label>
+            <label>Users<input data-cfg="users_dir" spellcheck="false"></label>
+            <label>Game build<input data-cfg="game_dir" spellcheck="false"></label>
+            <label>Logs<input data-cfg="logs_dir" spellcheck="false"></label>
+            <label>Node exe<input data-cfg="node_exe" spellcheck="false"></label>
+            <label>Ports<input id="portsInput" spellcheck="false" placeholder="27028 · 3551 · 6969 · 70"></label>
+          </div>
+        </div>
+        <div class="settings-page" data-page="gameplay">
+          <h3>Building</h3>
+          <div class="toggle-row"><div><span>Edit on release</span><p class="grp-desc">Pick your tiles and let go: the edit is confirmed for you.</p></div><button type="button" class="switch" data-mod="editOnRelease" role="switch" aria-checked="true"><span></span></button></div>
+          <hr class="row-sep">
+          <div class="toggle-row"><div><span>Reset on release</span><p class="grp-desc">Press the reset bind and the build will automatically reset without confirmation.</p></div><button type="button" class="switch" data-mod="resetOnRelease" role="switch" aria-checked="false"><span></span></button></div>
+          <hr class="row-sep">
+          <div class="toggle-row"><div><span>Turbo build</span><p class="grp-desc">Hold place in build mode to keep placing walls, floors, stairs and roofs.</p></div><button type="button" class="switch" data-mod="turboBuild" role="switch" aria-checked="false"><span></span></button></div>
+          <h3 class="mods-sub">Movement</h3>
+          <div class="toggle-row"><div><span>Sprint by default</span><p class="grp-desc">Moving forward sprints for you by default.</p></div><button type="button" class="switch" data-mod="sprintDefault" role="switch" aria-checked="false"><span></span></button></div>
+          <hr class="row-sep">
+          <div class="toggle-row"><div><span>Auto run</span><p class="grp-desc">Press the bound key or button to toggle auto-run.</p></div><span class="bind-wrap"><select id="autoRunBind" aria-label="Auto-run keybind"><option>Left Shift</option><option>Right Shift</option><option>Caps Lock</option><option>Mouse4</option><option>Mouse5</option></select><button type="button" class="switch" data-mod="autoRun" role="switch" aria-checked="false"><span></span></button></span></div>
+          <h3 class="mods-sub">Camera</h3>
+          <div class="toggle-row fov-row">
+            <span>Field of view</span>
+            <span class="fov-controls">
+              <input type="range" id="fovRange" min="60" max="120" value="80" aria-label="Field of view">
+              <input type="text" id="fovInput" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="80" aria-label="Field of view value">
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="consoleDlg" class="sheet console-sheet" tabindex="-1">
+    <div class="sheet-head">
+      <div class="sheet-title">
+        <span class="kicker">Output</span>
+        <h2>Console</h2>
+      </div>
+      <button type="button" class="sheet-close" id="consoleClose" aria-label="Close console">✕</button>
+    </div>
+    <pre id="log" class="log" aria-live="polite"></pre>
+  </dialog>
+
+  <dialog id="newPlayerDlg" class="sheet profile-sheet" tabindex="-1">
+    <form id="newPlayerForm" method="dialog">
+      <div class="sheet-head">
+        <div class="sheet-title"><h2>New profile</h2></div>
+        <button type="button" class="sheet-close" id="cancelNewPlayer" aria-label="Close">✕</button>
+      </div>
+      <div class="ps-section">
+        <div class="section-label">Profile name</div>
+        <input id="newName" name="name" placeholder="New profile name" aria-label="Profile name" maxlength="24" spellcheck="false" autocomplete="off">
+        <div class="form-error" id="newPlayerError" role="alert"></div>
+      </div>
+      <div class="ps-section">
+        <div class="section-label label-row"><span>Avatar</span><span class="optional-tag">Optional</span></div>
+        <div class="avatar-grid" id="newAvatarGrid"></div>
+      </div>
+      <div class="ps-section">
+        <div class="section-label">Progression</div>
+        <div class="seg seg-progression" id="newModeSeg" role="tablist" aria-label="Progression mode">
+          <button type="button" class="seg-btn active" data-mode="progression">Progression</button>
+          <button type="button" class="seg-btn" data-mode="unlockall">Unlock all</button>
+        </div>
+      </div>
+      <div class="ep-footer">
+        <div class="foot-actions">
+          <button type="submit" class="btn primary">Create profile</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="editProfileDlg" class="sheet profile-sheet" tabindex="-1">
+    <form id="editProfileForm" method="dialog">
+      <div class="sheet-head">
+        <div class="sheet-title"><h2>Edit profile</h2></div>
+        <button type="button" class="sheet-close" id="editProfileClose" aria-label="Close edit profile">✕</button>
+      </div>
+      <div class="ps-section">
+        <div class="section-label">Profile name</div>
+        <input id="editNameInput" maxlength="24" spellcheck="false" autocomplete="off" aria-label="Profile name">
+        <div class="form-error" id="editNameError" role="alert"></div>
+      </div>
+      <div class="ps-section">
+        <div class="section-label">Avatar</div>
+        <div class="avatar-grid" id="editAvatarGrid"></div>
+      </div>
+      <div class="ps-section">
+        <div class="section-label">Progression</div>
+        <div class="seg seg-progression" id="editModeSeg" role="tablist" aria-label="Progression mode">
+          <button type="button" class="seg-btn active" data-mode="progression">Progression</button>
+          <button type="button" class="seg-btn" data-mode="unlockall">Unlock all</button>
+        </div>
+      </div>
+      <div class="ep-footer">
+        <button type="button" class="btn danger-ghost" id="editDeleteBtn">Delete profile</button>
+        <div class="foot-actions">
+          <button type="submit" class="btn primary" id="editSaveBtn">Save changes</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deletePlayerDlg" class="sheet confirm-sheet" tabindex="-1">
+    <div class="sheet-head">
+      <div class="sheet-title"><h2>Delete profile?</h2></div>
+      <button type="button" class="sheet-close" id="deletePlayerClose" aria-label="Close">✕</button>
+    </div>
+    <p class="confirm-text">This permanently deletes this profile and its progress. This can't be undone.</p>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost" id="deletePlayerCancel">Cancel</button>
+      <button type="button" class="btn danger" id="deletePlayerConfirm">Delete profile</button>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
