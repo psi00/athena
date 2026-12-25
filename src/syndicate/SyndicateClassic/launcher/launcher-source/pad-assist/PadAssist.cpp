@@ -217,8 +217,11 @@ DWORD WINAPI ProcessPad(DWORD result, DWORD user, PadState* state)
     if (result == ERROR_SUCCESS && state && user < 4)
     {
         EditOnRelease(user, state); // before turbo: it reads your own trigger and buttons
-        // Reset on release is handled by SyndicateClient through the game's own input state (works for XInput
-        // and native/DirectInput controllers like DualShock 4).
+        ResetOnRelease(user, state);
+        // Controller reset used to go through SyndicateClient's WasInputKeyJustPressed/IsInputKeyDown calls,
+        // but on 10.40 the game's input state never reported the right-stick click from the message-pump hook
+        // (probe: function and key resolved, state always false), so it never fired. Reading the raw XInput
+        // buttons here works; native/DirectInput pads that bypass XInput lose controller reset.
         static int turboLogs = 0, notBuilding = 0;
         // How often the game reads the pad (once, after a few seconds): a release has to last at least two reads
         // to be seen, however slowly the game polls.
