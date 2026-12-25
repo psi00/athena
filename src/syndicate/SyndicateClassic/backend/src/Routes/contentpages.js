@@ -8,10 +8,33 @@ import Utils from "../Utils/Utils.js";
 const app = express.Router();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// LTM slot manifest (Runtime/Server/ltm-slots.json): maps the four 10.40 frontend tile slots
+// (Playground + 3 LTM slots the client will render) to a mode, label, description and image.
+// Playground is fixed; the 3 LTM slots are editable in the JSON without touching code.
+const SERVER_DIR = path.resolve(__dirname, "../../Server");
+const LTM_SLOT_IMAGE_DIR = path.join(__dirname, "../local/ContentPages/images/ltms");
+const DEFAULT_LTM_SLOTS = {
+  Playlist_SolidGold_Solo: { mode: "solidgold", display_name: "Solid Gold", image: "solid-gold.jpg" },
+  Playlist_50v50: { mode: "50v50", display_name: "50v50", image: "50v50.jpg" },
+  Playlist_Low_Solo: { mode: "oneshot", display_name: "One Shot", image: "one-shot.jpg" },
+};
+function ltmSlots() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, "ltm-slots.json"), "utf8"));
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).length) {
+      const out = {};
+      for (const [slot, def] of Object.entries(raw)) {
+        if (def && typeof def === "object") out[slot] = { ...DEFAULT_LTM_SLOTS[slot], ...def };
+      }
+      if (Object.keys(out).length) return out;
+    }
+  } catch {}
+  return DEFAULT_LTM_SLOTS;
+}
 app.get("/contentpages/ltms/:name", (req, res) => {
   const name = String(req.params.name || "");
-  if (!/^(playground|solid-gold|50v50|one-shot)\.jpg$/.test(name)) return res.status(404).end();
-  res.sendFile(path.join(__dirname, "../local/ContentPages/images/ltms", name));
+  if (!/^[a-z0-9][a-z0-9-]*\.jpg$/.test(name)) return res.status(404).end();
+  res.sendFile(path.join(LTM_SLOT_IMAGE_DIR, name));
 });
 
 app.get("/content/api/pages/*", async (req, res) => {
@@ -65,16 +88,20 @@ app.get("/content/api/pages/*", async (req, res) => {
       {playlist_name:'Playlist_50v50',hidden:false,special_border:'None',_type:'FortPlaylistInfo'},
       {playlist_name:'Playlist_Test',display_name:'Rocket Event',display_subname:'Live Event',description:'Relive The Rocket Launch Live Event',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
   } else if(client==='10.40'){
+    // 10.40's frontend playlist selector only renders these four playlist_name values (tiles are looked up
+    // client-side by name; any other CMS entry is ignored). Labels/images/descriptions still come from CMS.
+    // Slots come from Runtime/Server/ltm-slots.json; the tile's playlist_name stays the slot name, the
+    // mode it launches (Matchmaker/playlists.cjs) is whatever the slot maps to.
+    const slots = ltmSlots();
     const playlists = [
-      {playlist_name:'Playlist_SolidGold_Solo',display_name:'Solid Gold',image:'http://127.0.0.1:3551/contentpages/ltms/solid-gold.jpg'},
-      {playlist_name:'Playlist_50v50',display_name:'50v50',image:'http://127.0.0.1:3551/contentpages/ltms/50v50.jpg'},
-      {playlist_name:'Playlist_Low_Solo',display_name:'One Shot',image:'http://127.0.0.1:3551/contentpages/ltms/one-shot.jpg'},
-      {playlist_name:'Playlist_Playground',display_name:'Playground',image:'http://127.0.0.1:3551/contentpages/ltms/playground.jpg'}
+      ...Object.entries(slots).map(([slot, def]) => ({
+        playlist_name: slot,
+        display_name: def.display_name || slot,
+        ...(def.description ? { description: def.description } : {}),
+        ...(def.image ? { image: `http://127.0.0.1:3551/contentpages/ltms/${def.image}` } : {}),
+      })),
+      {playlist_name:'Playlist_Playground',display_name:'Playground',image:'http://127.0.0.1:3551/contentpages/ltms/playground.jpg'},
     ];
-    // 10.40's frontend playlist selector only renders these four playlist_name values (tiles are
-    // resolved client-side by name; any other CMS entry is ignored — Unvaulted / Close Quarters /
-    // Floor Is Lava are dropped even with valid image + display_name). Labels/images/descriptions
-    // still come from CMS (verified by serving a renamed display_name).
     Contentpages.playlistinformation.playlist_info.playlists.unshift(...playlists.map(p=>({...p,hidden:false,special_border:'None',_type:'FortPlaylistInfo'})));
   } else if(['5.10','6.20','7.40','8.50','9.40','10.31','11.00','12.50'].includes(client)){
     Contentpages.playlistinformation.playlist_info.playlists.unshift({playlist_name:'Playlist_Playground',display_name:'Playground',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});

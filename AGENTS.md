@@ -430,8 +430,20 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
   rotation). Consequence: a 10.40 LTM is only selectable as one of those 4 `playlist_name`s (max 3
   LTM + Playground); to show other LTMs the launcher would need to repurpose one of the 3 slots
   (CMS label/desc/image + backend `playlists.cjs` mode mapping keyed on the accepted name), or the
-  client's frontend playlist asset must be patched. Live runtime `contentpages.js` serves only the
-  4 working entries; repo copy kept in sync.
+  client's frontend playlist asset must be patched.
+- **LTM slots are modular via `Runtime/Server/ltm-slots.json`** — a JSON object keyed by the
+  10.40 tile slot `playlist_name` (`Playlist_SolidGold_Solo`, `Playlist_50v50`,
+  `Playlist_Low_Solo`; `Playlist_Playground` is fixed). Each value
+  `{mode, display_name, description, image}`: `contentpages.js` (runtime + repo) builds the CMS
+  tile label/description/image (`/contentpages/ltms/<image>` served for any `[a-z0-9-]+\.jpg` in
+  `src/local/ContentPages/images/ltms/`) from it each request, and `Matchmaker/playlists.cjs`
+  (`ltmSlotModes`/`slotMode`, 10.40 only) maps the slot name to the launch mode in `playlistMode`
+  (matchmaking ticket) and `modeFromName` (party lobby prewarm), overriding the static `modes`
+  table. So swapping which LTM a tile launches = edit the JSON only (no code edit); mode must be a
+  key in `playlistNames` and pass the 10.40 gates in `reserve`/`prewarm`. Default when the file is
+  missing: Solid Gold / 50v50 / One Shot. Currently set to the test trio: Unvaulted (slot
+  Solid Gold), Close Quarters (slot 50v50), Floor Is Lava (slot Low Solo). Images for the 3 are
+  placeholders (dupes of existing art).
 - **Intermittent 10.40 failures** (owner reports S1/1.8.2 flawless; S10 intermittent; "sometimes
   it works and sometimes it doesn't", m02325/m02420). Current evidence: cobalt itself hooks every
   session (`cobalt hook live`; init ~0.4s; 6.7s remote vs 0.1s suspended-spawn load — both reach

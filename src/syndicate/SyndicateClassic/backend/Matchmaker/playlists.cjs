@@ -9,7 +9,13 @@ const playlistNames={intro:'Playlist_Intro_Apollo_NewPlayer',solo:'Playlist_Defa
 const PLAYGROUND_BUILDS=['4.5','5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.60','15.10','16.00','17.50','18.40'];
 const read=(file)=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
 function write(file,value){fs.mkdirSync(path.dirname(file),{recursive:true});const temp=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temp,JSON.stringify(value));fs.renameSync(temp,file);}
-function playlistMode(bucket){const parts=typeof bucket==='string'?bucket.split(':'):[];if(parts.length!==4||!modes[parts[3].toLowerCase()])throw Error('Choose Solo, Duos, Squads, Rocket Event, Arena or Creative in Fortnite. This playlist is not supported.');return modes[parts[3].toLowerCase()];}
+// 10.40 LTM slot manifest (Runtime/Server/ltm-slots.json): the 10.40 client only renders the four fixed tile
+// playlist names, so each LTM slot name (Playlist_SolidGold_Solo / Playlist_50v50 / Playlist_Low_Solo) maps to
+// the mode it actually launches. Editing the JSON re-points a tile without code changes. 10.40 only: the slot
+// names mean different things on other builds (4.5 uses Playlist_50v50 for real 50v50).
+function ltmSlotModes(dir=runtime){try{const raw=JSON.parse(fs.readFileSync(path.join(dir,'ltm-slots.json'),'utf8'));const out={};if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const [slot,def] of Object.entries(raw)){const m=def&&typeof def.mode==='string'?def.mode.toLowerCase():null;if(m&&playlistNames[m])out[slot.toLowerCase()]=m;}return out;}catch{return {};}}
+function slotMode(name,dir=runtime){if(selectedBuild(dir)!=='10.40')return null;return ltmSlotModes(dir)[String(name||'').toLowerCase()]||null;}
+function playlistMode(bucket,dir=runtime){const parts=typeof bucket==='string'?bucket.split(':'):[];const key=parts.length===4?parts[3].toLowerCase():null;const mode=key?(slotMode(key,dir)||modes[key]):null;if(!mode)throw Error('Choose Solo, Duos, Squads, Rocket Event, Arena or Creative in Fortnite. This playlist is not supported.');return mode;}
 function selectedBuild(dir=runtime){return read(path.join(dir,'active-build.json'))?.Build || '4.5';}
 // Athena LTM selector: when the player picks a playlist in the launcher UI, it writes
 // ltm-override.json here. Ticket and lobby-prewarm modes then resolve to the override, so the
@@ -106,7 +112,7 @@ function prewarm(mode,dir=runtime,now=Date.now()){
  write(requestFile,{Id:crypto.randomUUID(),Mode:mode,Build:build,Expires:now+600000,Prewarm:true});
  return true;
 }
-function modeFromName(name){const m=typeof name==='string'?name.match(/Playlist_[A-Za-z0-9_]+/):null;return m?modes[m[0].toLowerCase()]||null:null;}
+function modeFromName(name,dir=runtime){const m=typeof name==='string'?name.match(/Playlist_[A-Za-z0-9_]+/):null;return m?(slotMode(m[0],dir)||modes[m[0].toLowerCase()]||null):null;}
 function ready(id,dir=runtime){
  const t=readTicket(id,dir),r=read(path.join(dir,'playlist-request.json'));
  if(!t||t.reservedUntil<=Date.now()||t.requestId!==r?.Id)return false;
