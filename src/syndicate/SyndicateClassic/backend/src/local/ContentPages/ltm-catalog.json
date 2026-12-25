@@ -1,0 +1,631 @@
+{
+  "chapter": 1,
+  "description": "Every Chapter 1 (Seasons 1-10) Limited Time Mode with local tile art, preloaded for 10.40 slot swapping.",
+  "generatedFrom": "Epic CMS playlistinformation (content.json) + Fortnite Wiki art where Epic art is unavailable",
+  "count": 77,
+  "ltms": [
+    {
+      "id": "50v50",
+      "name": "50v50",
+      "season": 1,
+      "description": "Two teams of fifty battle it out across the island.",
+      "playlist": "Playlist_50v50",
+      "slotMode": "50v50",
+      "image": "50v50.jpg"
+    },
+    {
+      "id": "50v50-v2",
+      "name": "50v50 v2",
+      "season": 2,
+      "description": "The revamped 50v50: two teams, one storm, full team respawns.",
+      "playlist": "Playlist_50v50",
+      "image": "50v50.jpg"
+    },
+    {
+      "id": "high-explosives",
+      "name": "High Explosives",
+      "season": 2,
+      "description": "Explosive weapons only. Everything goes boom.",
+      "playlist": "Playlist_HighExplosives_Duos",
+      "image": "high-explosives.jpg"
+    },
+    {
+      "id": "sniper-shootout",
+      "name": "Sniper Shootout",
+      "season": 2,
+      "description": "Snipers only. One shot, one kill.",
+      "playlist": "Playlist_Snipers_Solo",
+      "image": "sniper-shootout.jpg"
+    },
+    {
+      "id": "sneaky-silencers",
+      "name": "Sneaky Silencers",
+      "season": 2,
+      "description": "Suppressed weapons only.",
+      "playlist": "Playlist_Sneaky_Solo",
+      "image": "sneaky-silencers.jpg"
+    },
+    {
+      "id": "solid-gold",
+      "name": "Solid Gold",
+      "season": 3,
+      "description": "All weapon drops are Legendary!",
+      "playlist": "Playlist_SolidGold_Solo",
+      "slotMode": "solidgold",
+      "image": "solid-gold.jpg"
+    },
+    {
+      "id": "teams-of-20",
+      "name": "Teams of 20",
+      "season": 3,
+      "description": "Five teams of twenty fight to be the last team standing.",
+      "playlist": "Playlist_5x20",
+      "image": "teams-of-20.png"
+    },
+    {
+      "id": "blitz",
+      "name": "Blitz!",
+      "season": 3,
+      "description": "Faster storm, shorter matches, more action.",
+      "playlist": "Playlist_Blitz_Solo",
+      "image": "blitz.jpg"
+    },
+    {
+      "id": "blitz-showdown",
+      "name": "Blitz Showdown",
+      "season": 3,
+      "description": "Blitz rules, with a showdown scoring format.",
+      "playlist": "Playlist_Comp_Blitz_Solo",
+      "image": "blitz-showdown.png"
+    },
+    {
+      "id": "infinity-gauntlet",
+      "name": "Infinity Gauntlet",
+      "season": 4,
+      "description": "Grab the Gauntlet and become Thanos.",
+      "playlist": "Playlist_Carmine",
+      "image": "infinity-gauntlet.png"
+    },
+    {
+      "id": "close-encounters",
+      "name": "Close Encounters",
+      "season": 4,
+      "description": "Shotguns and SMGs only. Up close and personal.",
+      "playlist": "Playlist_Close_Solo",
+      "slotMode": "closequarters",
+      "image": "close-quarters-s10.jpg"
+    },
+    {
+      "id": "final-fight",
+      "name": "Final Fight",
+      "season": 4,
+      "description": "Team deathmatch in a shrinking storm bubble.",
+      "playlist": "Playlist_Final_12",
+      "image": "final-fight.jpg"
+    },
+    {
+      "id": "playground",
+      "name": "Playground",
+      "season": 4,
+      "description": "Low-stakes sandbox with respawns and full building.",
+      "playlist": "Playlist_Playground",
+      "slotMode": "playground",
+      "image": "playground.jpg"
+    },
+    {
+      "id": "fly-explosives",
+      "name": "Fly Explosives",
+      "season": 5,
+      "description": "Jetpacks and explosive weapons only.",
+      "playlist": "Playlist_FlyExplosives_Solo",
+      "image": "fly-explosives.png"
+    },
+    {
+      "id": "steady-storm",
+      "name": "Steady Storm",
+      "season": 5,
+      "description": "One storm that never stops closing.",
+      "playlist": "Playlist_Steady_Solo",
+      "image": "steady-storm.jpg"
+    },
+    {
+      "id": "score-royale",
+      "name": "Score Royale",
+      "season": 5,
+      "description": "Earn points by looting, killing and surviving; first to the target wins.",
+      "playlist": "Playlist_Score_Solo",
+      "image": "score-royale.jpg"
+    },
+    {
+      "id": "getaway",
+      "name": "The Getaway",
+      "season": 5,
+      "description": "Grab a jewel, reach a getaway van and escape.",
+      "playlist": "wiki",
+      "image": "getaway.jpg"
+    },
+    {
+      "id": "soaring-50s",
+      "name": "Soaring 50s",
+      "season": 5,
+      "description": "50v50 with extra glider redeploys and balloons.",
+      "playlist": "Playlist_Soaring_50s",
+      "image": "soaring-50s.jpg"
+    },
+    {
+      "id": "solid-gold-50v50",
+      "name": "Solid Gold: 50v50",
+      "season": 5,
+      "description": "50v50 where every weapon is Legendary.",
+      "playlist": "Playlist_50v50SAU",
+      "image": "solid-gold-50v50.jpg"
+    },
+    {
+      "id": "tactics-showdown",
+      "name": "Tactics Showdown",
+      "season": 5,
+      "description": "Building-focused showdown with Skybox rules.",
+      "playlist": "Playlist_Taxes_Solo",
+      "image": "tactics-showdown.jpg"
+    },
+    {
+      "id": "disco-domination",
+      "name": "Disco Domination",
+      "season": 6,
+      "description": "Capture and hold dance floors to win.",
+      "playlist": "Playlist_Disco",
+      "image": "disco-domination.jpg"
+    },
+    {
+      "id": "food-fight",
+      "name": "Food Fight",
+      "season": 6,
+      "description": "Team Durrr Burger vs Team Pizza Pit. Destroy the mascots.",
+      "playlist": "Playlist_Barrier_12",
+      "image": "food-fight.png"
+    },
+    {
+      "id": "team-terror",
+      "name": "Team Terror",
+      "season": 6,
+      "description": "Two teams fight defending bases against Cube Monsters.",
+      "playlist": "playlist_deimos_50",
+      "image": "team-terror.jpg"
+    },
+    {
+      "id": "wild-west",
+      "name": "Wild West",
+      "season": 6,
+      "description": "Old-school shotguns and revolvers only.",
+      "playlist": "Playlist_WW_Solo",
+      "image": "wild-west.jpg"
+    },
+    {
+      "id": "team-rumble",
+      "name": "Team Rumble",
+      "season": 6,
+      "description": "Two teams race to eliminate 100 opponents, respawns on.",
+      "playlist": "Playlist_Respawn_24",
+      "image": "team-rumble.jpg"
+    },
+    {
+      "id": "fortnitemares",
+      "name": "Fortnitemares: Demons",
+      "season": 6,
+      "description": "Cube Monsters invade; survive and wipe out the horde.",
+      "playlist": "Playlist_Deimos_Solo",
+      "image": "fortnitemares.jpg"
+    },
+    {
+      "id": "unvaulted",
+      "name": "Unvaulted",
+      "season": 7,
+      "description": "The vault is open. Fight with weapons and items from past seasons.",
+      "playlist": "Playlist_Unvaulted_Duos",
+      "slotMode": "unvaulted",
+      "image": "unvaulted-s10.jpg"
+    },
+    {
+      "id": "classic",
+      "name": "Classic Loot",
+      "season": 7,
+      "description": "Classic loot pool: unvaulted favourites only.",
+      "playlist": "Playlist_Classic_Duos",
+      "image": "unvaulted-s10.jpg"
+    },
+    {
+      "id": "teams-of-33",
+      "name": "Teams of 33",
+      "season": 7,
+      "description": "Two teams of thirty-three with respawns.",
+      "playlist": "Playlist_33",
+      "image": "teams-of-33.jpg"
+    },
+    {
+      "id": "siphon",
+      "name": "Siphon",
+      "season": 7,
+      "description": "Eliminations restore health and shield.",
+      "playlist": "Playlist_Respawn_Vamp_Solo",
+      "image": "siphon.jpg"
+    },
+    {
+      "id": "slide",
+      "name": "Slide",
+      "season": 7,
+      "description": "Slide across the island with slide physics.",
+      "playlist": "Playlist_Slide_Solo",
+      "image": "slide.jpg"
+    },
+    {
+      "id": "barebones",
+      "name": "Barebones",
+      "season": 7,
+      "description": "No building, no traps. Pure gunplay.",
+      "playlist": "Playlist_Hard_Solo",
+      "image": "barebones.jpg"
+    },
+    {
+      "id": "ground-game",
+      "name": "Ground Game",
+      "season": 7,
+      "description": "No skybases: building is limited.",
+      "playlist": "Playlist_Ground_Duos",
+      "image": "ground-game.jpg"
+    },
+    {
+      "id": "close-encounters-50s",
+      "name": "Close Encounters 50s",
+      "season": 7,
+      "description": "Shotguns and SMGs with two teams of fifty.",
+      "playlist": "Playlist_Close_50",
+      "image": "close-encounters-50s.jpg"
+    },
+    {
+      "id": "high-explosives-50s",
+      "name": "High Explosives 50s",
+      "season": 7,
+      "description": "Explosives only with two teams of fifty.",
+      "playlist": "Playlist_50v50HE",
+      "image": "high-explosives-50s.jpg"
+    },
+    {
+      "id": "one-shot",
+      "name": "One Shot",
+      "season": 7,
+      "description": "Snipers and low-HP chaos: one shot puts you down.",
+      "playlist": "Playlist_Low_Solo",
+      "slotMode": "oneshot",
+      "image": "one-shot.jpg"
+    },
+    {
+      "id": "nfl-rumble",
+      "name": "NFL Rumble",
+      "season": 7,
+      "description": "Team Rumble with NFL-themed rewards.",
+      "playlist": "wiki",
+      "image": "nfl-rumble.jpg"
+    },
+    {
+      "id": "sword-fight",
+      "name": "Sword Fight",
+      "season": 7,
+      "description": "Infinity Blade only. One sword to rule them all.",
+      "playlist": "Playlist_Sword_Solo",
+      "image": "sword-fight.jpg"
+    },
+    {
+      "id": "catch",
+      "name": "Catch!",
+      "season": 7,
+      "description": "Catch and carry your team's loot to the drop zone.",
+      "playlist": "Playlist_Toss_Solo",
+      "image": "catch.jpg"
+    },
+    {
+      "id": "driftin",
+      "name": "Driftin'",
+      "season": 7,
+      "description": "A storm that never stops closing — drift and survive.",
+      "playlist": "Playlist_Hover",
+      "image": "driftin.jpg"
+    },
+    {
+      "id": "love-shot",
+      "name": "Love Shot",
+      "season": 7,
+      "description": "Valentine's crossbow and one-shot duels.",
+      "playlist": "Playlist_Love_Solo",
+      "image": "love-shot.jpg"
+    },
+    {
+      "id": "solid-green",
+      "name": "Going Green",
+      "season": 8,
+      "description": "Green weapons only — all Uncommon rarity.",
+      "playlist": "Playlist_Green_Solo",
+      "image": "solid-green.jpg"
+    },
+    {
+      "id": "floor-is-lava",
+      "name": "Floor is Lava",
+      "season": 8,
+      "description": "The floor is lava. Keep moving and build to stay alive.",
+      "playlist": "Playlist_Melt_Solo",
+      "slotMode": "floorislava",
+      "image": "floor-is-lava.jpg"
+    },
+    {
+      "id": "food-fight-deep-fried",
+      "name": "Food Fight: Deep Fried",
+      "season": 8,
+      "description": "Food Fight with new rules and a deep-fried twist.",
+      "playlist": "Playlist_Barrier_16_B_Lava",
+      "image": "food-fight-deep-fried.jpg"
+    },
+    {
+      "id": "air-royale",
+      "name": "Air Royale",
+      "season": 8,
+      "description": "X-4 Stormwings only: dogfight in the sky.",
+      "playlist": "wiki",
+      "image": "air-royale.png"
+    },
+    {
+      "id": "endgame",
+      "name": "Endgame",
+      "season": 8,
+      "description": "Team of heroes vs Chitauri in an Avengers crossover LTM.",
+      "playlist": "Playlist_Ashton_Sm",
+      "image": "endgame.jpg"
+    },
+    {
+      "id": "high-stakes",
+      "name": "High Stakes",
+      "season": 8,
+      "description": "Street Fighter crossover: collect coins and fight.",
+      "playlist": "Playlist_Bling_Solo",
+      "image": "high-stakes.jpg"
+    },
+    {
+      "id": "team-rumble-one-shot",
+      "name": "Team Rumble: One Shot",
+      "season": 8,
+      "description": "One-shot sniper rules in Team Rumble.",
+      "playlist": "Playlist_Respawn_24_Low",
+      "image": "team-rumble-one-shot.jpg"
+    },
+    {
+      "id": "team-rumble-solid-gold",
+      "name": "Team Rumble: Solid Gold",
+      "season": 8,
+      "description": "Team Rumble with Legendary-only weapons.",
+      "playlist": "Playlist_Respawn_24_SolidGold",
+      "image": "team-rumble-solid-gold.jpg"
+    },
+    {
+      "id": "team-rumble-unvaulted",
+      "name": "Team Rumble: Unvaulted",
+      "season": 8,
+      "description": "Team Rumble with the vault open.",
+      "playlist": "Playlist_Respawn_24_Unvaulted",
+      "image": "team-rumble-unvaulted.jpg"
+    },
+    {
+      "id": "floor-is-lava-disarmed",
+      "name": "Floor is Lava: Disarmed",
+      "season": 8,
+      "description": "Floor is Lava without weapons — build or burn.",
+      "playlist": "Playlist_MeltDisarmed_Solo",
+      "image": "floor-is-lava-disarmed.jpg"
+    },
+    {
+      "id": "wicks-bounty",
+      "name": "Wick's Bounty",
+      "season": 9,
+      "description": "John Wick crossover: hunt targets for gold.",
+      "playlist": "Playlist_Wax_Solo",
+      "image": "wicks-bounty.jpg"
+    },
+    {
+      "id": "horde-rush",
+      "name": "Horde Rush",
+      "season": 9,
+      "description": "Co-op survival against wave after wave of zombies.",
+      "playlist": "Playlist_Mash_Squads",
+      "image": "horde-rush.jpg"
+    },
+    {
+      "id": "heavy-metal",
+      "name": "Heavy Metal",
+      "season": 9,
+      "description": "Heavy weapons only; faster metal farming.",
+      "playlist": "Playlist_Heavy_Squads",
+      "image": "heavy-metal.jpg"
+    },
+    {
+      "id": "storm-chasers-surfin",
+      "name": "Storm Chasers: Surfin'",
+      "season": 9,
+      "description": "Ride the waves and stay afloat.",
+      "playlist": "Playlist_Race_12",
+      "image": "surfin.jpg"
+    },
+    {
+      "id": "splashdown",
+      "name": "Splashdown",
+      "season": 9,
+      "description": "Summer fun: water balloons and splashes.",
+      "playlist": "wiki",
+      "image": "splashdown.png"
+    },
+    {
+      "id": "tag",
+      "name": "Tag!",
+      "season": 9,
+      "description": "Teams of tag across the map.",
+      "playlist": "Playlist_Tag_Squads",
+      "image": "tag.jpg"
+    },
+    {
+      "id": "power-up",
+      "name": "Power Up",
+      "season": 9,
+      "description": "Eliminations grant special boosts.",
+      "playlist": "Playlist_Pow_Solo",
+      "image": "power-up.jpg"
+    },
+    {
+      "id": "team-rumble-siphon",
+      "name": "Team Rumble: Siphon",
+      "season": 9,
+      "description": "Team Rumble with Siphon active.",
+      "playlist": "Playlist_Respawn_20_Sif",
+      "image": "team-rumble-siphon.jpg"
+    },
+    {
+      "id": "team-rumble-lava",
+      "name": "Team Rumble: Lava",
+      "season": 9,
+      "description": "Team Rumble on a volcano; the floor is lava.",
+      "playlist": "Playlist_Respawn_20_Lava",
+      "image": "team-rumble-lava.jpg"
+    },
+    {
+      "id": "leave-none-behind",
+      "name": "Leave None Behind",
+      "season": 9,
+      "description": "Squad members not extracted are left behind.",
+      "playlist": "Playlist_Behind_Duos",
+      "image": "leave-none-behind.jpg"
+    },
+    {
+      "id": "use-with-care",
+      "name": "Use with Care",
+      "season": 9,
+      "description": "Building materials are scarce — make them last.",
+      "playlist": "Playlist_Care_Duos",
+      "image": "built-to-last.jpg"
+    },
+    {
+      "id": "headshots",
+      "name": "Headshots Only",
+      "season": 9,
+      "description": "Deagle and headshot-only damage rules.",
+      "playlist": "Playlist_Beagles_Duos",
+      "image": "headshots.jpg"
+    },
+    {
+      "id": "tank-battle",
+      "name": "Tank Battle",
+      "season": 9,
+      "description": "High health and shields, siphon on, no healing.",
+      "playlist": "Playlist_Tank_Squads",
+      "image": "tank-battle.jpg"
+    },
+    {
+      "id": "builders-paradise",
+      "name": "Builder's Paradise",
+      "season": 9,
+      "description": "High farming rates and nonstop building.",
+      "playlist": "Playlist_Paradise_Squads",
+      "image": "builders-paradise.jpg"
+    },
+    {
+      "id": "arsenal",
+      "name": "Arsenal",
+      "season": 9,
+      "description": "Progress through weapon tiers as you eliminate opponents.",
+      "playlist": "wiki",
+      "image": "arsenal.png"
+    },
+    {
+      "id": "strategic-structures",
+      "name": "Strategic Structures",
+      "season": 9,
+      "description": "Special building pieces and traps.",
+      "playlist": "Playlist_Strategic_Squads",
+      "image": "strategic-structures.jpg"
+    },
+    {
+      "id": "loadout-swap",
+      "name": "Loadout Swap",
+      "season": 9,
+      "description": "Your loadout changes every 60 seconds.",
+      "playlist": "Playlist_Swap_Squads_Respawn",
+      "image": "loadout-swap.jpg"
+    },
+    {
+      "id": "beach-assault",
+      "name": "Beach Assault",
+      "season": 9,
+      "description": "Storm the beach and take the enemy base.",
+      "playlist": "Playlist_Creative_BeachAssault",
+      "image": "beach-assault.jpg"
+    },
+    {
+      "id": "prop-hunt",
+      "name": "Prop Hunt",
+      "season": 9,
+      "description": "Hide as props, hunt as seekers.",
+      "playlist": "wiki",
+      "image": "prop-hunt.jpg"
+    },
+    {
+      "id": "purple-reign",
+      "name": "Purple Reign",
+      "season": 9,
+      "description": "Purple rarity weapons only.",
+      "playlist": "Playlist_Purple_Squads",
+      "image": "purple-reign.jpg"
+    },
+    {
+      "id": "full-auto",
+      "name": "Full Auto",
+      "season": 9,
+      "description": "Automatic weapons only.",
+      "playlist": "Playlist_Auto_Squads",
+      "image": "full-auto.jpg"
+    },
+    {
+      "id": "the-blues",
+      "name": "The Blues",
+      "season": 9,
+      "description": "All weapon drops are Rare.",
+      "playlist": "Playlist_Blue_Squads",
+      "image": "the-blues.jpg"
+    },
+    {
+      "id": "downtown-drop",
+      "name": "Downtown Drop",
+      "season": 9,
+      "description": "Grind rails and grab cash downtown.",
+      "playlist": "wiki",
+      "image": "downtown-drop.jpg"
+    },
+    {
+      "id": "bounty",
+      "name": "Bounty",
+      "season": 10,
+      "description": "Collect bounties and hunt targets.",
+      "playlist": "Playlist_Bounty_Solo",
+      "image": "bounty.jpg"
+    },
+    {
+      "id": "the-combine",
+      "name": "The Combine",
+      "season": 10,
+      "description": "Weekly combat trial against a series of opponents.",
+      "playlist": "Playlist_Crucible_Solo",
+      "image": "the-combine.jpg"
+    },
+    {
+      "id": "zone-wars",
+      "name": "Zone Wars",
+      "season": 10,
+      "description": "Shrinking zone, limited builds, last one standing.",
+      "playlist": "Playlist_Creative_ZebraWallet_Random",
+      "image": "zone-wars.jpg"
+    }
+  ]
+}

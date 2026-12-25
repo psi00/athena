@@ -31,6 +31,9 @@ function ltmSlots() {
   } catch {}
   return DEFAULT_LTM_SLOTS;
 }
+app.get("/contentpages/ltm-catalog", (req, res) => {
+  res.sendFile(path.join(__dirname, "../local/ContentPages/ltm-catalog.json"));
+});
 app.get("/contentpages/ltms/:name", (req, res) => {
   const name = String(req.params.name || "");
   if (!/^[a-z0-9][a-z0-9-]*\.jpg$/.test(name)) return res.status(404).end();

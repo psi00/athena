@@ -448,6 +448,15 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
   close-quarters-s10.jpg = `.../playlistinformation/v94/11BR_Close_EncountersMOTD_1024x512-1024x512-b8ae46224a1de0d4db833c23755f4afabffb34b9.jpg`
   (Playlist_Close_Solo's Epic CMS art); floor-is-lava-s10.jpg = `.../playlistinformation/14DaysofSummer/09BR_14DoS_LTM_LavaRumble_ModeTile-1024x512-29cc6ad680519d8f792bf1fa4053cf9191f84b6e.jpg`
   (Epic CMS art for Playlist_Respawn_20_Lava, the Floor Is Lava playlist).
+- **Chapter 1 LTM catalog preloaded** — `src/local/ContentPages/ltm-catalog.json` (runtime + repo,
+  also served at `GET /contentpages/ltm-catalog`): 77 Chapter 1 LTM entries `{id, name, season,
+  description, playlist, slotMode?, image}` with every tile image local under
+  `src/local/ContentPages/images/ltms/`. Art sourced from the Epic CMS `content.json`
+  `playlistinformation` image URLs; the 7 with no usable Epic art (Getaway, Air Royale, NFL Rumble,
+  Downtown Drop, Splashdown, Arsenal, Prop Hunt) use Fortnite Wiki (weirdgloop) images. Only the 7
+  entries carrying `slotMode` are wired to launch (keys in `playlistNames` + Erbium `TILTED_PLAYLIST`
+  branch); the rest are preloaded art/metadata for future Erbium+playlists.cjs wiring. Same-named
+  playlists share images (e.g. 50v50 v1/v2 = 50v50.jpg).
 - **Intermittent 10.40 failures** (owner reports S1/1.8.2 flawless; S10 intermittent; "sometimes
   it works and sometimes it doesn't", m02325/m02420). Current evidence: cobalt itself hooks every
   session (`cobalt hook live`; init ~0.4s; 6.7s remote vs 0.1s suspended-spawn load — both reach
