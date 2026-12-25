@@ -59,9 +59,11 @@ app.get("/content/api/pages/*", async (req, res) => {
 
   const client = clientBuild(req.headers['user-agent']);
   if(client==='4.5'){
-    Contentpages.playlistinformation.playlist_info.playlists.push({playlist_name:'Playlist_50v50',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
-    Contentpages.playlistinformation.playlist_info.playlists.push({playlist_name:'Playlist_Playground',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
-    Contentpages.playlistinformation.playlist_info.playlists.push({playlist_name:'Playlist_Test',display_name:'Rocket Event',display_subname:'Live Event',description:'Relive The Rocket Launch Live Event',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
+    // LTM tiles go first in the menu list (Playground ends up top-row, ahead of the defaults).
+    Contentpages.playlistinformation.playlist_info.playlists.unshift(
+      {playlist_name:'Playlist_Playground',hidden:false,special_border:'None',_type:'FortPlaylistInfo'},
+      {playlist_name:'Playlist_50v50',hidden:false,special_border:'None',_type:'FortPlaylistInfo'},
+      {playlist_name:'Playlist_Test',display_name:'Rocket Event',display_subname:'Live Event',description:'Relive The Rocket Launch Live Event',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
   } else if(client==='10.40'){
     const playlists = [
       {playlist_name:'Playlist_Playground',display_name:'Playground',image:'http://127.0.0.1:3551/contentpages/ltms/playground.jpg'},
@@ -69,11 +71,10 @@ app.get("/content/api/pages/*", async (req, res) => {
       {playlist_name:'Playlist_50v50',display_name:'50v50',image:'http://127.0.0.1:3551/contentpages/ltms/50v50.jpg'},
       {playlist_name:'Playlist_Low_Solo',display_name:'One Shot',image:'http://127.0.0.1:3551/contentpages/ltms/one-shot.jpg'}
     ];
-    for(const p of playlists){
-      Contentpages.playlistinformation.playlist_info.playlists.push({...p,hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
-    }
+    // LTM tiles go first in the menu list (Playground ends up top-row, ahead of the defaults).
+    Contentpages.playlistinformation.playlist_info.playlists.unshift(...playlists.map(p=>({...p,hidden:false,special_border:'None',_type:'FortPlaylistInfo'})));
   } else if(['5.10','6.20','7.40','8.50','9.40','10.31','11.00','12.50'].includes(client)){
-    Contentpages.playlistinformation.playlist_info.playlists.push({playlist_name:'Playlist_Playground',display_name:'Playground',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
+    Contentpages.playlistinformation.playlist_info.playlists.unshift({playlist_name:'Playlist_Playground',display_name:'Playground',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
   }
   res.json(Contentpages);
 });
