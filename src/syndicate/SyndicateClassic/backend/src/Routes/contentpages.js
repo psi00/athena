@@ -70,9 +70,9 @@ app.get("/content/api/pages/*", async (req, res) => {
       {playlist_name:'Playlist_SolidGold_Solo',display_name:'Solid Gold',image:'http://127.0.0.1:3551/contentpages/ltms/solid-gold.jpg'},
       {playlist_name:'Playlist_50v50',display_name:'50v50',image:'http://127.0.0.1:3551/contentpages/ltms/50v50.jpg'},
       {playlist_name:'Playlist_Low_Solo',display_name:'One Shot',image:'http://127.0.0.1:3551/contentpages/ltms/one-shot.jpg'},
-      {playlist_name:'Playlist_Unvaulted_Solo',display_name:'Unvaulted'},
-      {playlist_name:'Playlist_Close_Solo',display_name:'Close Quarters'},
-      {playlist_name:'Playlist_Respawn_20_Lava',display_name:'Floor Is Lava'}
+      {playlist_name:'Playlist_Unvaulted_Solo',display_name:'Unvaulted',hidden:false,_type:'FortPlaylistInfo'},
+      {playlist_name:'Playlist_Close_Solo',display_name:'Close Quarters',hidden:false,_type:'FortPlaylistInfo'},
+      {playlist_name:'Playlist_Respawn_20_Lava',display_name:'Floor Is Lava',hidden:false,_type:'FortPlaylistInfo'}
     ];
     // LTM tiles go first in the menu list (Playground ends up top-row, ahead of the defaults).
     Contentpages.playlistinformation.playlist_info.playlists.unshift(...playlists.map(p=>({...p,hidden:false,special_border:'None',_type:'FortPlaylistInfo'})));
