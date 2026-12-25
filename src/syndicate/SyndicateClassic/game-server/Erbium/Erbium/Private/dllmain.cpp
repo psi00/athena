@@ -285,6 +285,13 @@ void Main()
         FConfiguration::Playlist=L"/Game/Athena/Playlists/SolidGold/Playlist_SolidGold_Solo.Playlist_SolidGold_Solo";
     else if (_wcsicmp(selectedPlaylist,L"oneshot")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Low_Solo")==0)
         FConfiguration::Playlist=L"/Game/Athena/Playlists/Low/Playlist_Low_Solo.Playlist_Low_Solo";
+    // More 10.40 LTMs (assets verified present in the 10.40 paks 2026-12-25).
+    else if (_wcsicmp(selectedPlaylist,L"unvaulted")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Unvaulted_Solo")==0)
+        FConfiguration::Playlist=L"/Game/Athena/Playlists/Unvaulted/Playlist_Unvaulted_Solo.Playlist_Unvaulted_Solo";
+    else if (_wcsicmp(selectedPlaylist,L"closequarters")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Close_Solo")==0)
+        FConfiguration::Playlist=L"/Game/Athena/Playlists/Shotguns/Playlist_Close_Solo.Playlist_Close_Solo";
+    else if (_wcsicmp(selectedPlaylist,L"floorislava")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Respawn_20_Lava")==0)
+        FConfiguration::Playlist=L"/Game/Athena/Playlists/Respawn/Playlist_Respawn_20_Lava.Playlist_Respawn_20_Lava";
     // Playground (Season 4, 4.5): the game's own LTM. Its playlist sets the respawns, materials and no storm damage.
     else if (_wcsicmp(selectedPlaylist,L"playground")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Playground")==0)
         FConfiguration::Playlist=L"/Game/Athena/Playlists/Playground/Playlist_Playground.Playlist_Playground";

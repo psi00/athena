@@ -1,11 +1,11 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const runtime=path.resolve(__dirname,'../../Runtime/Server');
 // Fortnite 4.00 sends PlaylistId numbers; newer clients send asset names.
-const modes={'2':'solo','9':'squad','10':'duo',playlist_defaultsolo:'solo',playlist_test:'eventtest',playlist_solidgold_solo:'solidgold',playlist_low_solo:'oneshot',
+const modes={'2':'solo','9':'squad','10':'duo',playlist_defaultsolo:'solo',playlist_test:'eventtest',playlist_solidgold_solo:'solidgold',playlist_low_solo:'oneshot',playlist_unvaulted_solo:'unvaulted',playlist_close_solo:'closequarters',playlist_respawn_20_lava:'floorislava',
  // Chapter 2 entrance (11.00 Apollo intro): the game's own intro playlists start the intro match (mode 'intro').
  playlist_intro_apollo_newplayer:'intro',playlist_intro_apollo_pastplayer:'intro',playlist_intro_apollo_currentplayer:'intro',playlist_intro_apollo_05h95b:'intro',playlist_intro_apollo_20h80b:'intro',playlist_intro_apollo_30h70b:'intro',playlist_intro_apollo_40h60b:'intro',
  playlist_defaultduo:'duo',playlist_defaultsquad:'squad',playlist_50v50:'50v50',playlist_playground:'playground',playlist_showdownalt_solo:'arenasolo',playlist_playgroundv2:'creative'};
-const playlistNames={intro:'Playlist_Intro_Apollo_NewPlayer',solo:'Playlist_DefaultSolo',duo:'Playlist_DefaultDuo',squad:'Playlist_DefaultSquad','50v50':'Playlist_50v50',playground:'Playlist_Playground',eventtest:'Playlist_Test',arenasolo:'Playlist_ShowdownAlt_Solo',creative:'Playlist_PlaygroundV2',solidgold:'Playlist_SolidGold_Solo',oneshot:'Playlist_Low_Solo'};
+const playlistNames={intro:'Playlist_Intro_Apollo_NewPlayer',solo:'Playlist_DefaultSolo',duo:'Playlist_DefaultDuo',squad:'Playlist_DefaultSquad','50v50':'Playlist_50v50',playground:'Playlist_Playground',eventtest:'Playlist_Test',arenasolo:'Playlist_ShowdownAlt_Solo',creative:'Playlist_PlaygroundV2',solidgold:'Playlist_SolidGold_Solo',oneshot:'Playlist_Low_Solo',unvaulted:'Playlist_Unvaulted_Solo',closequarters:'Playlist_Close_Solo',floorislava:'Playlist_Respawn_20_Lava'};
 const PLAYGROUND_BUILDS=['4.5','5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.60','15.10','16.00','17.50','18.40'];
 const read=(file)=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return null;}};
 function write(file,value){fs.mkdirSync(path.dirname(file),{recursive:true});const temp=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temp,JSON.stringify(value));fs.renameSync(temp,file);}
@@ -40,6 +40,7 @@ function reserve(mode,accountId,dir=runtime,now=Date.now(),build=selectedBuild(d
  if(!playlistNames[mode])throw Error('Unsupported playlist');
  if(mode==='50v50' && !['4.5','10.40'].includes(build))throw Error('50v50 is available only in Season 4 and Season X.');
  if((mode==='solidgold'||mode==='oneshot') && build!=='10.40')throw Error('This LTM is available only in Season X (10.40).');
+ if(['unvaulted','closequarters','floorislava'].includes(mode) && build!=='10.40')throw Error('This LTM is available only in Season X (10.40).');
  if(mode==='playground' && !PLAYGROUND_BUILDS.includes(build))throw Error('Playground is not available in this build.');
  if(mode==='eventtest' && build!=='4.5')throw Error('Rocket Event is available only in Season 4.5.');
  if(mode==='intro' && build!=='11.00')throw Error('The Chapter 2 entrance needs Fortnite 11.00.');
@@ -88,6 +89,7 @@ function prewarm(mode,dir=runtime,now=Date.now()){
  if(mode==='eventtest'&&build!=='4.5')return false;
  if(mode==='50v50'&&!['4.5','10.40'].includes(build))return false;
  if(['solidgold','oneshot'].includes(mode)&&build!=='10.40')return false;
+ if(['unvaulted','closequarters','floorislava'].includes(mode)&&build!=='10.40')return false;
  if(mode==='playground'&&!PLAYGROUND_BUILDS.includes(build))return false;
  if(mode.startsWith('arena')&&!['8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.60','15.10','16.00','17.50','18.40'].includes(build))return false;
  const live=hostStatus(dir,now);
