@@ -11,6 +11,12 @@ const read=(file)=>{try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{r
 function write(file,value){fs.mkdirSync(path.dirname(file),{recursive:true});const temp=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(temp,JSON.stringify(value));fs.renameSync(temp,file);}
 function playlistMode(bucket){const parts=typeof bucket==='string'?bucket.split(':'):[];if(parts.length!==4||!modes[parts[3].toLowerCase()])throw Error('Choose Solo, Duos, Squads, Rocket Event, Arena or Creative in Fortnite. This playlist is not supported.');return modes[parts[3].toLowerCase()];}
 function selectedBuild(dir=runtime){return read(path.join(dir,'active-build.json'))?.Build || '4.5';}
+// Athena LTM selector: when the player picks a playlist in the launcher UI, it writes
+// ltm-override.json here. Ticket and lobby-prewarm modes then resolve to the override, so the
+// in-game tile (which only ever sends solo/duo/squad from the backend contentpages) doesn't matter.
+// A stale override written for another build is ignored.
+function ltmOverride(dir=runtime){const o=read(path.join(dir,'ltm-override.json'));if(!o||typeof o.Mode!=='string'||!playlistNames[o.Mode.toLowerCase()])return null;if(o.Build&&o.Build!==selectedBuild(dir))return null;return o.Mode.toLowerCase();}
+function applyLtmOverride(mode,dir=runtime){return ltmOverride(dir)||mode;}
 function requireBuild(build,dir=runtime){const allowed=['1.7.2','1.8.2','1.8','1.11','2.5','3.5.1','4.5','5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.60','15.10','16.00','17.50','18.40'];if(process.env.TILTED_DEVKIT==='1')allowed.push('19.00');if(!allowed.includes(build)||build!==selectedBuild(dir))throw Error('Host and player must select the same Fortnite version.');return build;}
 function hostStatus(dir=runtime,now=Date.now()){
  try {
@@ -27,6 +33,7 @@ function ticketPath(id,dir=runtime){if(!/^[a-f0-9]{32}$/.test(id||''))throw Erro
 function readTicket(id,dir=runtime){try{const t=read(ticketPath(id,dir));return t&&t.expires>Date.now()?t:null;}catch{return null;}}
 function reserve(mode,accountId,dir=runtime,now=Date.now(),build=selectedBuild(dir)){
  requireBuild(build,dir);
+ mode=applyLtmOverride(mode,dir);
  if(!playlistNames[mode])throw Error('Unsupported playlist');
  if(mode==='50v50' && !['4.5','10.40'].includes(build))throw Error('50v50 is available only in Season 4 and Season X.');
  if((mode==='solidgold'||mode==='oneshot') && build!=='10.40')throw Error('This LTM is available only in Season X (10.40).');
@@ -72,6 +79,7 @@ function reserve(mode,accountId,dir=runtime,now=Date.now(),build=selectedBuild(d
 // playlist right then, so the server is ready (or nearly) by the time Ready is pressed. It never touches a
 // server with players in it or a playlist someone else is waiting for, and reserve() works exactly as before.
 function prewarm(mode,dir=runtime,now=Date.now()){
+ mode=applyLtmOverride(mode,dir);
  if(!playlistNames[mode]||mode==='intro'||mode==='creative')return false;
  const build=selectedBuild(dir);
  if(mode==='eventtest'&&build!=='4.5')return false;

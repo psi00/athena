@@ -47,6 +47,8 @@ struct Config {
     dlls_dir: String,
     builds_dir: String,
     selected_build: String,
+    #[serde(default)]
+    selected_playlist: String,
     build_paths: std::collections::HashMap<String, String>,
     cached_players: Vec<String>,
 }
@@ -79,6 +81,7 @@ impl Default for Config {
             dlls_dir: String::new(),
             builds_dir: r"C:\Users\James\Games".into(),
             selected_build: "10.40".into(),
+            selected_playlist: String::new(),
             build_paths: std::collections::HashMap::new(),
             cached_players: Vec::new(),
         }
@@ -1791,7 +1794,10 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
     let _ = fs::remove_file(server_dir.join("server.json"));
     let _ = fs::write(server_dir.join("active-build.json"), json!({ "Build": build_version }).to_string());
     let mut prewarm_mode = "solo".to_string();
-    if let Some(prev) = previous_last {
+    if !cfg.selected_playlist.is_empty() {
+        prewarm_mode = cfg.selected_playlist.clone();
+        write_ltm_override(&cfg, &cfg.selected_playlist.clone(), &build_version);
+    } else if let Some(prev) = previous_last {
         if let Some(mode) = prev.get("Mode").and_then(|v| v.as_str()) {
             let prev_build = prev.get("Build").and_then(|v| v.as_str()).unwrap_or("");
             if prev_build.is_empty() || prev_build == build_version {
@@ -2185,6 +2191,50 @@ fn config_set(app: AppHandle, config: Config) -> Result<Config, String> {
     Ok(config)
 }
 
+fn server_dir_of(cfg: &Config) -> PathBuf {
+    PathBuf::from(&cfg.runtime_dir).join("Server")
+}
+
+/// Athena LTM selector plumbing: tell the matchmaker to resolve every ticket/prewarm to the
+/// picked playlist (ltm-override.json), and lobby-prewarm its host right away. The in-game tile
+/// only ever sends solo/duo/squad, so without this LTMs are unreachable.
+fn write_ltm_override(cfg: &Config, mode: &str, build: &str) {
+    let dir = server_dir_of(cfg);
+    let file = dir.join("ltm-override.json");
+    if mode.is_empty() {
+        let _ = fs::remove_file(&file);
+        return;
+    }
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::write(&file, json!({ "Mode": mode, "Build": build }).to_string());
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let existing = fs::read_to_string(dir.join("playlist-request.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let ticket_live = existing
+        .as_ref()
+        .map(|v| {
+            v.get("Prewarm").and_then(|p| p.as_bool()) == Some(false)
+                && v.get("Expires").and_then(|e| e.as_u64()).map(|e| e > now_ms).unwrap_or(false)
+        })
+        .unwrap_or(false);
+    if !ticket_live {
+        let req = json!({ "Id": random_hex(16), "Mode": mode, "Build": build, "Expires": now_ms + 600000, "Prewarm": true });
+        let _ = fs::write(dir.join("playlist-request.json"), req.to_string());
+    }
+}
+
+#[tauri::command]
+fn set_ltm_override(app: AppHandle, mode: String) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let mut cfg = state.config.lock().unwrap().clone();
+    cfg.selected_playlist = mode.clone();
+    save_config(&cfg)?;
+    *state.config.lock().unwrap() = cfg.clone();
+    write_ltm_override(&cfg, &mode, &cfg.selected_build.clone());
+    Ok(mode)
+}
+
 fn parse_players(res: &Value) -> Vec<String> {
     res.get("players")
         .and_then(|p| p.as_array())
@@ -2540,6 +2590,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             config_get,
             config_set,
+            set_ltm_override,
             builds,
             pick_build_dir,
             validate_build,
