@@ -182,18 +182,25 @@ namespace {
     volatile LONG ResetKeyCode = VK_RBUTTON; // Fortnite's Reset Building Edit, default right mouse
     volatile LONG PadResetPending = 0; // controller right-stick reset seen on the game thread
     struct GameFKey { FName KeyName; void* Details[2]; };
-    bool PadKeyJustPressed(UObject* PC, const wchar_t* KeyName)
+    // Level-triggered pad key state via IsInputKeyDown, with our own edge tracking in the caller.
+    // WasInputKeyJustPressed never fires from this message-pump hook on 10.40 (its just-pressed
+    // state is consumed by the game's own input processing before TurboScan runs), which is why
+    // controller reset never triggered while the keyboard path (GetAsyncKeyState) worked.
+    bool PadKeyDownState(UObject* PC, const wchar_t* KeyName)
     {
         static UObject* CachedPC = nullptr;
         static UFunction* Fn = nullptr;
         static FName PadName{};
         static bool Named = false;
-        if (!Named) { PadName = FName(KeyName); Named = true; }
-        if (CachedPC != PC || !Fn) { CachedPC = PC; Fn = PC ? PC->GetFunction("WasInputKeyJustPressed") : nullptr; }
+        if (!Named) { PadName = FName(KeyName); Named = true; static int KeyLogs = 0; if (KeyLogs++ < 4) { char Line[160]; snprintf(Line, sizeof(Line), "padkey probe: key=%ls nameIdx=%d num=%d", KeyName, PadName.ComparisonIndex, PadName.Number); Log(Line); } }
+        if (CachedPC != PC || !Fn) { CachedPC = PC; Fn = PC ? PC->GetFunction("IsInputKeyDown") : nullptr; static int FnLogs = 0; if (!Fn && FnLogs++ < 4) Log("padkey probe: IsInputKeyDown lookup failed"); }
         if (!Fn) return false;
         GameFKey Key{};
         Key.KeyName = PadName;
-        return PC->Call<bool>(Fn, Key);
+        const bool Down = PC->Call<bool>(Fn, Key);
+        static int HitLogs = 0;
+        if (Down && HitLogs++ < 4) Log("padkey probe: IsInputKeyDown returned true");
+        return Down;
     }
     // Counts finished TurboScan passes, so edit on release can tell a fresh InEditTool reading from a stale one
     // (the scan runs on the game thread; a hitch can leave InEditTool a few frames behind the real held item).
@@ -236,7 +243,10 @@ namespace {
         if (ResetOn && Edit && Instance && Instance->LocalPlayers.Num() > 0)
         {
             auto PC = Instance->LocalPlayers[0] ? (UObject*)Instance->LocalPlayers[0]->PlayerController : nullptr;
-            if (PC && PadKeyJustPressed(PC, L"Gamepad_RightThumbstick")) InterlockedExchange(&PadResetPending, 1);
+            static bool PadResetWasDown = false;
+            const bool PadDown = PC ? PadKeyDownState(PC, L"Gamepad_RightThumbstick") : false;
+            if (PadDown && !PadResetWasDown) InterlockedExchange(&PadResetPending, 1);
+            PadResetWasDown = PadDown;
         }
         PublishBuildMode(Build ? 1 : 0, Edit && (EditOn || ResetOn) ? 1 : 0);
         InterlockedIncrement(&ScanSeq);
