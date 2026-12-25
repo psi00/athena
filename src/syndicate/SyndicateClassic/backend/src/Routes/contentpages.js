@@ -75,9 +75,6 @@ app.get("/content/api/pages/*", async (req, res) => {
   } else if(['5.10','6.20','7.40','8.50','9.40','10.31','11.00','12.50'].includes(client)){
     Contentpages.playlistinformation.playlist_info.playlists.push({playlist_name:'Playlist_Playground',display_name:'Playground',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
   }
-  if(['8.50','9.40','10.31','10.40','11.00','12.50','14.60','16.00'].includes(client)){
-    Contentpages.playlistinformation.playlist_info.playlists.push({playlist_name:'Playlist_ShowdownAlt_Solo',display_name:'Arena Solo',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
-  }
   res.json(Contentpages);
 });
 
