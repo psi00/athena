@@ -366,7 +366,6 @@ function showPane(name) {
   if (name === "statistics") loadStats();
   if (name === "profiles") renderProfilePane();
   if (name === "library") refreshBuilds().then(() => renderLibrary());
-  if (name === "modes") renderModes();
 }
 for (const btn of document.querySelectorAll(".rail-btn")) {
   btn.addEventListener("click", () => showPane(btn.dataset.pane));
@@ -374,80 +373,6 @@ for (const btn of document.querySelectorAll(".rail-btn")) {
 moveRailThumb();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveRailThumb);
 
-/* ---------- modes pane ---------- */
-/* Availability mirrors the matchmaker gates in playlists.cjs (reserve/prewarm): a mode is
-   selectable only on builds that ship its playlist and that the backend will serve. Keep the
-   build lists in sync with that file. Getaway/Creative have no host support yet (Erbium has no
-   playlist branch for them), so they render unavailable everywhere. */
-const MODE_PLAYGROUND_BUILDS = ["4.5", "5.10", "6.20", "7.40", "8.50", "9.40", "10.31", "10.40", "11.00", "12.50", "13.40", "14.60", "15.10", "16.00", "17.50", "18.40"];
-const MODE_ARENA_BUILDS = ["8.50", "9.40", "10.31", "10.40", "11.00", "12.50", "13.40", "14.60", "15.10", "16.00", "17.50", "18.40"];
-const MODE_SECTIONS = [
-  { title: "Battle Royale", sub: "Core modes", tiles: [
-    { id: "solo", name: "Solo", chip: "BR", color: "#274B8F" },
-    { id: "duo", name: "Duo", chip: "BR", color: "#3A2E6E" },
-    { id: "squad", name: "Squad", chip: "BR", color: "#1F5C4D" },
-    { id: "intro", name: "Chapter 2 Intro", chip: "INTRO", color: "#4A3A6E", builds: ["11.00"] },
-  ] },
-  { title: "Limited Time", sub: "Available in this build", tiles: [
-    { id: "solidgold", name: "Solid Gold", chip: "LTM", color: "#6E4A12", builds: ["10.40"] },
-    { id: "50v50", name: "50v50", chip: "LTM", color: "#5C2E3E", builds: ["4.5", "10.40"] },
-    { id: "oneshot", name: "One Shot", chip: "LTM", color: "#5C3A12", builds: ["10.40"] },
-    { id: "getaway", name: "The Getaway", chip: "LTM", color: "#7A2E1F", unsupported: true },
-  ] },
-  { title: "Competitive & Creative", sub: "More ways to play", tiles: [
-    { id: "arenasolo", name: "Arena Solo", chip: "RANKED", color: "#6E3A12", builds: MODE_ARENA_BUILDS },
-    { id: "playground", name: "Playground", chip: "CREATIVE", color: "#14532D", builds: MODE_PLAYGROUND_BUILDS },
-    { id: "eventtest", name: "Rocket Event", chip: "EVENT", color: "#333F5C", builds: ["4.5"] },
-    { id: "creative", name: "Creative", chip: "CREATIVE", color: "#3E2E5C", unsupported: true, offLabel: "OFF" },
-  ] },
-];
-function modeAvailLabel(tile, build) {
-  if (tile.unsupported) return tile.offLabel || "NOT SUPPORTED";
-  if (tile.builds && !tile.builds.includes(build)) return "NOT IN BUILD";
-  return null;
-}
-function renderModes() {
-  const build = (state.cfg && state.cfg.selected_build) || "";
-  const season = SEASONS.find((s) => s.version === build);
-  document.getElementById("modesSub").textContent = season ? `${season.name} (${build}) · playlists in this build` : `Build ${build} · playlists in this build`;
-  document.getElementById("modesBuild").textContent = `Build ${build}`;
-  const sel = (((state.cfg && state.cfg.selected_playlist) || "") + "").toLowerCase();
-  const playing = playBtn && playBtn.dataset.mode === "playing";
-  const scroll = document.getElementById("modesScroll");
-  scroll.innerHTML = "";
-  let selName = "", selAvail = true;
-  for (const sec of MODE_SECTIONS) {
-    const wrap = document.createElement("div");
-    wrap.className = "mode-sec";
-    const h = document.createElement("h3"); h.textContent = sec.title;
-    const p = document.createElement("p"); p.textContent = sec.sub;
-    const grid = document.createElement("div");
-    grid.className = "mode-grid";
-    grid.style.gridTemplateColumns = `repeat(${sec.tiles.length > 3 ? 4 : 3}, 1fr)`;
-    for (const tile of sec.tiles) {
-      const offLabel = modeAvailLabel(tile, build);
-      const isSel = tile.id === sel && !offLabel;
-      if (tile.id === sel) { selName = tile.name; selAvail = !offLabel; }
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "mode-tile" + (isSel ? " sel" : "") + (offLabel ? " off" : "");
-      btn.style.background = offLabel ? "#232833" : tile.color;
-      btn.title = offLabel ? `${tile.name} isn't available in build ${build}` : tile.name;
-      btn.innerHTML = `<span class="shade"></span><span class="mode-chip">${tile.chip}</span><span class="mode-name"></span><span class="mode-status">${offLabel || (isSel ? (playing ? "PLAYING" : "SELECTED") : "SELECT")}</span>`;
-      btn.querySelector(".mode-name").textContent = tile.name;
-      if (!offLabel) btn.addEventListener("click", () => {
-        if (state.cfg) state.cfg.selected_playlist = tile.id;
-        invoke("set_ltm_override", { mode: tile.id }).catch(() => {});
-        renderModes();
-      });
-      grid.appendChild(btn);
-    }
-    wrap.appendChild(h); wrap.appendChild(p); wrap.appendChild(grid);
-    scroll.appendChild(wrap);
-  }
-  document.getElementById("modesSel").textContent = selName ? `Selected: ${selName}${selAvail ? "" : " · not in this build"}` : "";
-}
-document.getElementById("modesBuild").addEventListener("click", () => showPane("library"));
 
 /* ---------- statistics pane ---------- */
 function mainSeasonForVersion(v) {

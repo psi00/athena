@@ -146,7 +146,7 @@ svg { display: block; }
   left: 28px;
   top: 72px;
   width: 56px;
-  height: 307px;
+  height: 257px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -912,51 +912,6 @@ select {
 .settings-panel::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .18); border-radius: 4px; }
 .settings-panel::-webkit-scrollbar-track { background: transparent; }
 
-/* ---------- modes pane ---------- */
-.modes-panel { height: 525px; box-sizing: border-box; display: flex; flex-direction: column; padding: 20px 24px 14px; }
-.modes-head { display: flex; align-items: flex-start; justify-content: space-between; flex: none; }
-.modes-head h2 { margin: 0; font-size: 24px; font-weight: 800; color: #fff; }
-.modes-sub { margin: 4px 0 0; font-size: 12px; font-weight: 700; color: var(--accent); }
-.modes-build {
-  height: 30px; padding: 0 14px; border: 0; border-radius: 15px; flex: none;
-  background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
-  color: rgba(255, 255, 255, .9); font-size: 12px; font-weight: 700; cursor: pointer;
-}
-.modes-build:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); color: var(--accent); }
-.modes-build:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
-.modes-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin-top: 14px; padding-right: 4px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
-.modes-scroll::-webkit-scrollbar { width: 8px; }
-.modes-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .18); border-radius: 4px; }
-.modes-scroll::-webkit-scrollbar-track { background: transparent; }
-.mode-sec { margin-bottom: 18px; }
-.mode-sec h3 { margin: 0; font-size: 16px; font-weight: 800; color: #fff; }
-.mode-sec p { margin: 2px 0 10px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, .5); }
-.mode-grid { display: grid; gap: 14px; }
-.mode-tile {
-  position: relative; height: 92px; border: 0; border-radius: 14px; padding: 0; overflow: hidden;
-  color: #fff; text-align: left; cursor: pointer; font-family: inherit;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); transition: filter .15s ease;
-}
-.mode-tile:hover { filter: brightness(1.12); }
-.mode-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
-.mode-tile .shade { position: absolute; inset: 0; background: rgba(11, 14, 26, .2); }
-.mode-tile.sel { box-shadow: inset 0 0 0 2px var(--accent); cursor: default; }
-.mode-tile.sel:hover { filter: none; }
-.mode-tile.off { cursor: default; }
-.mode-tile.off:hover { filter: none; }
-.mode-chip {
-  position: absolute; top: 12px; left: 12px; height: 20px; padding: 0 10px; border-radius: 10px;
-  display: flex; align-items: center; background: rgba(11, 14, 26, .55);
-  font-size: 9px; font-weight: 700; letter-spacing: .5px; color: #fff;
-}
-.mode-tile.sel .mode-chip { background: var(--accent); color: var(--bg); }
-.mode-name { position: absolute; left: 12px; bottom: 12px; font-size: 16px; font-weight: 800; }
-.mode-tile.off .mode-name { opacity: .4; }
-.mode-status { position: absolute; right: 12px; bottom: 15px; font-size: 10px; font-weight: 700; letter-spacing: .5px; color: rgba(255, 255, 255, .9); }
-.mode-tile.sel .mode-status { color: var(--accent); }
-.mode-tile.off .mode-status { color: rgba(255, 255, 255, .35); }
-.modes-foot { flex: none; display: flex; justify-content: space-between; align-items: center; padding-top: 10px; font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, .5); }
-.modes-sel { color: var(--accent); font-weight: 700; }
 .settings-page { display: none; }
 .settings-page.active { display: block; padding: 16px 0; }
 .settings-page h3 { margin: 0 0 12px; font-size: 16px; font-weight: 700; line-height: 1.2; }
