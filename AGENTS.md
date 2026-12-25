@@ -442,8 +442,12 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
   table. So swapping which LTM a tile launches = edit the JSON only (no code edit); mode must be a
   key in `playlistNames` and pass the 10.40 gates in `reserve`/`prewarm`. Default when the file is
   missing: Solid Gold / 50v50 / One Shot. Currently set to the test trio: Unvaulted (slot
-  Solid Gold), Close Quarters (slot 50v50), Floor Is Lava (slot Low Solo). Images for the 3 are
-  placeholders (dupes of existing art).
+  Solid Gold), Close Quarters (slot 50v50), Floor Is Lava (slot Low Solo). Tile images are Epic CDN
+  originals (distinct, 1024x512) saved under `src/local/ContentPages/images/ltms/` (runtime + repo):
+  unvaulted-s10.jpg = `cdn2.unrealengine.com/Fortnite/fortnite-game/playlistinformation/BR_LTM_Unvaulted-1024x512-d3cbe3c4a756190279af4ce98773d6599f7aab4f.jpg`;
+  close-quarters-s10.jpg = `.../playlistinformation/v94/11BR_Close_EncountersMOTD_1024x512-1024x512-b8ae46224a1de0d4db833c23755f4afabffb34b9.jpg`
+  (Playlist_Close_Solo's Epic CMS art); floor-is-lava-s10.jpg = `.../playlistinformation/14DaysofSummer/09BR_14DoS_LTM_LavaRumble_ModeTile-1024x512-29cc6ad680519d8f792bf1fa4053cf9191f84b6e.jpg`
+  (Epic CMS art for Playlist_Respawn_20_Lava, the Floor Is Lava playlist).
 - **Intermittent 10.40 failures** (owner reports S1/1.8.2 flawless; S10 intermittent; "sometimes
   it works and sometimes it doesn't", m02325/m02420). Current evidence: cobalt itself hooks every
   session (`cobalt hook live`; init ~0.4s; 6.7s remote vs 0.1s suspended-spawn load — both reach
