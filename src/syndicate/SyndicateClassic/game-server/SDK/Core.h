@@ -280,7 +280,10 @@ namespace SDK
 
 		void ProcessEvent(class UFunction* Function, void* Params) const
 		{
-			((void(*&)(const UObject*, class UFunction*, void*)) Vft[Offsets::ProcessEventVft])(this, Function, Params);
+			// Slot 0 is the deleting-destructor helper, not ProcessEvent: calling it frees this object's
+			// subobjects and corrupts the game. If ProcessEventVft was never resolved, do nothing.
+			if (Offsets::ProcessEventVft)
+				((void(*&)(const UObject*, class UFunction*, void*)) Vft[Offsets::ProcessEventVft])(this, Function, Params);
 		}
 
 		template <typename Ret = void, typename... Args>

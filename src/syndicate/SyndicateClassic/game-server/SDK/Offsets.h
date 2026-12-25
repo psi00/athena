@@ -184,7 +184,17 @@ namespace SDK
 		uintptr_t addr = 0;
 
 		if (VersionInfo.FortniteVersion < 14.00)
+		{
 			addr = Memcury::Scanner::FindStringRef(L"AccessNoneNoContext").ScanFor({ 0x40, 0x55 }, true, 0, 1, 2000).Get();
+
+			// 10.40 (UE 4.22) has no "AccessNoneNoContext" string at all, so the search above finds
+			// nothing and ProcessEventVft stayed 0: every ProcessEvent call then hit the deleting-
+			// destructor helper in slot 0 and corrupted the player controller until the game crashed
+			// in the net driver. On 4.22 ProcessEvent is vtable slot 64 (verified against live
+			// UClass/UObject vtables); InitializeProcessEventVft(0) below finds no slot and leaves it.
+			if (!addr && VersionInfo.EngineVersion >= 4.21 && VersionInfo.EngineVersion < 4.23)
+				Offsets::ProcessEventVft = 64;
+		}
 		else if (floor(VersionInfo.FortniteVersion) == 27)
 			addr = Memcury::Scanner::FindPattern("40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ? ? ? ? 48 8D 6C 24 ? 48 89 9D ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C5 48 89 85 ? ? ? ? 45 33 E4 4C 89 45 ? 4D 8B F8").Get();
 		else if (VersionInfo.EngineVersion == 5.2 || (std::floor(VersionInfo.FortniteVersion) == 24 && VersionInfo.FortniteVersion >= 24.30))
