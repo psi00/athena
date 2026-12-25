@@ -192,7 +192,10 @@ namespace SDK
 			// destructor helper in slot 0 and corrupted the player controller until the game crashed
 			// in the net driver. On 4.22 ProcessEvent is vtable slot 64 (verified against live
 			// UClass/UObject vtables); InitializeProcessEventVft(0) below finds no slot and leaves it.
-			if (!addr && VersionInfo.EngineVersion >= 4.21 && VersionInfo.EngineVersion < 4.23)
+			// NOTE: gate on FortniteVersion, not EngineVersion: the GetEngineVersion patterns miss
+			// on 10.40, so EngineVersion stays 0 there (FortniteVersion parses fine via the CL table).
+			// All 10.x builds are UE 4.22, same ProcessEvent slot as 10.40.
+			if (!addr && VersionInfo.FortniteVersion >= 10.0 && VersionInfo.FortniteVersion < 11.0)
 				Offsets::ProcessEventVft = 64;
 		}
 		else if (floor(VersionInfo.FortniteVersion) == 27)
