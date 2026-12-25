@@ -337,6 +337,25 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 
 ## 7. Issues found & fixed (live testing history)
 
+- **Controller edit click crashed the game (10.40, every time)** — fixed. Root cause:
+  `Offsets::ProcessEventVft` was 0 on 10.40. The `<14.00` init path searches for the
+  `AccessNoneNoContext` string, which does not exist in the 10.40 exe, so the slot stayed 0;
+  every `ProcessEvent` call hit vtable slot 0 (deleting-destructor helper, frees `[this+0x88]`
+  etc.) and corrupted the player controller until the game crashed in the net driver
+  (`exe+0x31ca09b`, 5 identical dumps). Fix in the shared SDK headers (affects Erbium +
+  SyndicateClient): 10.x fallback sets slot 64 (verified live against UClass/UObject vtables:
+  tests `FUNC_Native`/`FUNC_BlueprintCallable`), gated on `FortniteVersion` — NOT
+  `EngineVersion`, which parses as 0 on 10.40 (its patterns miss). `UObject::ProcessEvent`
+  is also a no-op when the slot is 0 instead of calling slot 0.
+- **Controller reset-on-release never fired** — fixed by moving it to PadAssist. The
+  SyndicateClient path (`WasInputKeyJustPressed`, then `IsInputKeyDown` via TurboScan) resolved
+  fine (`Gamepad_RightThumbstick` nameIdx=18067) but never returned true from the message-pump
+  hook on 10.40 — probe logs in `syndicate-client.log` (`padkey probe:` lines). PS: this is the
+  direct cause of the original edit-click crash too: the first controller edit called
+  `ProcessEvent` on the freed controller. PadAssist's existing `ResetOnRelease` state machine
+  (raw XInput, was defined but never called) is now wired into `ProcessPad`; XInput pads only —
+  native/DirectInput pads lose controller reset. Keyboard reset still goes through
+  SyndicateClient's `ResetTick`.
 - **Cobalt first-launch "Checking for updates" hang** — fixed. Root cause measured: cobalt init
   ~0.5s, but remote `LoadLibraryW` into the running game ~6s cold; splash update check escaped to
   Epic first. Fix: spawn client `CREATE_SUSPENDED`, inject cobalt via `inject_suspended` (local
