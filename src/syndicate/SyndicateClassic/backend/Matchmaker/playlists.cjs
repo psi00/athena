@@ -16,7 +16,10 @@ function selectedBuild(dir=runtime){return read(path.join(dir,'active-build.json
 // in-game tile (which only ever sends solo/duo/squad from the backend contentpages) doesn't matter.
 // A stale override written for another build is ignored.
 function ltmOverride(dir=runtime){const o=read(path.join(dir,'ltm-override.json'));if(!o||typeof o.Mode!=='string'||!playlistNames[o.Mode.toLowerCase()])return null;if(o.Build&&o.Build!==selectedBuild(dir))return null;return o.Mode.toLowerCase();}
-function applyLtmOverride(mode,dir=runtime){return ltmOverride(dir)||mode;}
+function applyLtmOverride(mode,dir=runtime){const o=ltmOverride(dir);if(!o)return mode;
+// An explicit in-game tile pick (any non-default playlist) wins over the launcher picker;
+// the override only stands in for the default solo/duo/squad tile the lobby sends.
+return ['solo','duo','squad'].includes(mode)?o:mode;}
 function requireBuild(build,dir=runtime){const allowed=['1.7.2','1.8.2','1.8','1.11','2.5','3.5.1','4.5','5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.60','15.10','16.00','17.50','18.40'];if(process.env.TILTED_DEVKIT==='1')allowed.push('19.00');if(!allowed.includes(build)||build!==selectedBuild(dir))throw Error('Host and player must select the same Fortnite version.');return build;}
 function hostStatus(dir=runtime,now=Date.now()){
  try {
