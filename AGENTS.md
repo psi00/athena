@@ -406,6 +406,32 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 
 ## 8. Open items / unresolved
 
+- **Runtime still lives in SnowLauncherB6, should be an icicle runtime** (owner m00145): live
+  `runtime_dir` / `users_dir` point at `C:\Users\James\Apps\SnowLauncherB6\Runtime`
+  (`Config::default` in `src/launcher/src/main.rs:59,62`, frontend mock `src/frontend/app.js:5,8`,
+  `%APPDATA%\Athena\config.json`). Wanted: run everything out of a self-contained runtime inside
+  this project (`src/syndicate/SyndicateClassic/backend` is the repo copy but lacks
+  `node_modules`, `Dependencies/MongoDB`, `Server/` state, `tokens.json`, `jwt.secret`, the LTM
+  images, and the `src/index.js` keep-alive patch (keepAliveTimeout=120000/headersTimeout=121000)
+  that only exists in the SnowLauncherB6 copy). Do NOT switch yet — owner was mid-launch.
+- **10.40 LTM tiles: client only renders 4 hardcoded playlist names** — on 10.40 the Playlist
+  Select modal shows exactly Playground, Solid Gold, 50v50, One Shot and drops every other CMS
+  `playlistinformation.playlist_info.playlists` entry, no matter the fields. Measured: serving
+  Unvaulted / Close Quarters / Floor Is Lava (`Playlist_Unvaulted_Solo`, `Playlist_Close_Solo`,
+  `Playlist_Respawn_20_Lava`) with valid `display_name` + `image` still yields only those 4 tiles;
+  `LogEpicCMS: Adding Request` only ever requests those 4 images (`solid-gold/50v50/one-shot/
+  playground.jpg`), client never fetches the others. Reordering the array does nothing; tile order
+  is Playground, then Solid Gold, 50v50, One Shot. A diagnostic rename proved CMS data IS used for
+  label/image/description of the accepted 4 (
+  `display_name:'MELON GOLD'` showed on the Solid Gold tile). Ten other playlist names from the
+  client's 246-playlist `FortPlaylistManager` list (SolidGold_Duos, Unvaulted_Squads, Close_50,
+  Respawn_24, Sneaky_Solo, Snipers, Blitz_Solo, FlyExplosives_Solo, 50v50SAU, Tank_Solo) were also
+  dropped — the accepted set is the 10.40 client's baked frontend playlist list (season's final
+  rotation). Consequence: a 10.40 LTM is only selectable as one of those 4 `playlist_name`s (max 3
+  LTM + Playground); to show other LTMs the launcher would need to repurpose one of the 3 slots
+  (CMS label/desc/image + backend `playlists.cjs` mode mapping keyed on the accepted name), or the
+  client's frontend playlist asset must be patched. Live runtime `contentpages.js` serves only the
+  4 working entries; repo copy kept in sync.
 - **Intermittent 10.40 failures** (owner reports S1/1.8.2 flawless; S10 intermittent; "sometimes
   it works and sometimes it doesn't", m02325/m02420). Current evidence: cobalt itself hooks every
   session (`cobalt hook live`; init ~0.4s; 6.7s remote vs 0.1s suspended-spawn load — both reach
@@ -506,3 +532,4 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
 - `SyndicateClient.dll` / `SyndicateMenu.dll` / `SyndicateConsoleRecovery.dll` / PadAssist roles
   are load-bearing — don't drop without re-running the bisect notes in §7.
 - Prefer measured root causes over guesses (cobalt timing log, session logs, bisect env).
+- **Never `taskkill //F //IM node.exe`** (owner, Dec 25): pi itself runs as a `node.exe` process, so image-name kill suicides the agent mid-task. Kill node processes by PID only (`netstat -ano` → PID column, or `tasklist`), and never kill the bash tool's parent PID (`$PPID` = pi). `taskkill //F //IM Athena.exe` / `mongod.exe` by name is fine.
