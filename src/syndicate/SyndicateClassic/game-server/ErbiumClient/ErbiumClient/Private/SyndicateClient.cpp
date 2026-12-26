@@ -154,10 +154,14 @@ namespace {
     // Local\TiltedClientState_<pid>: LONG 0 = 1 while a building piece is in hand and turbo build is on,
     // LONG 1 = 1 while the edit tool is in hand and edit on release is on (controller edit on release),
     // LONG 2 = completed TurboScan pass counter (PadAssist waits for a fresh pass before its confirm tap).
+    // LONG 3 = 1 when the game's own EditConfirmOnRelease setting is enabled, so PadAssist must not send
+    // a second synthetic edit-button tap after a release (that tap lands outside edit as Switch Mode and
+    // toggles the held piece between blueprint and pickaxe).
     volatile LONG* SharedBuildMode = nullptr;
     // Counts finished TurboScan passes, so edit on release and PadAssist can tell a fresh InEditTool reading
     // from a stale one (the scan runs on the game thread; a hitch can leave InEditTool a few frames behind).
     volatile LONG ScanSeq = 0;
+    volatile LONG NativeConfirmOn = 0;
     void PublishBuildMode(LONG Value, LONG Editing = 0) {
         if (!SharedBuildMode) {
             wchar_t Name[64]; swprintf_s(Name, L"Local\\TiltedClientState_%lu", GetCurrentProcessId());
@@ -166,7 +170,28 @@ namespace {
         }
         if (SharedBuildMode) { InterlockedExchange(SharedBuildMode, Value); InterlockedExchange(SharedBuildMode + 1, Editing); }
     }
-    void PublishScanGen() { if (SharedBuildMode) InterlockedExchange(SharedBuildMode + 2, ScanSeq); }
+    void PublishScanGen() {
+        if (!SharedBuildMode) return;
+        InterlockedExchange(SharedBuildMode + 2, ScanSeq);
+        InterlockedExchange(SharedBuildMode + 3, NativeConfirmOn);
+    }
+    // Query UFortLocalPlayer::GetClientSettings()->GetEditConfirmOnReleaseEnabled(). The game's
+    // native setting is enabled on 10.40 by -SyndicateEditOnRelease=1 and may also be saved true
+    // in the profile on newer builds; either way releasing edit/select already confirms natively.
+    void UpdateNativeConfirmOn(UObject* Local) {
+        if (!Local) return;
+        static UObject* LastLocal = nullptr;
+        static ULONGLONG NextCheck = 0;
+        const ULONGLONG Now = GetTickCount64();
+        if (Local == LastLocal && Now < NextCheck) return;
+        LastLocal = Local; NextCheck = Now + 500;
+        bool On = false;
+        if (auto FnGetSettings = Local->GetFunction("GetClientSettings"))
+            if (auto Settings = Local->Call<UObject*>(FnGetSettings))
+                if (auto FnGet = Settings->GetFunction("GetEditConfirmOnReleaseEnabled"))
+                    On = Settings->Call<bool>(FnGet);
+        InterlockedExchange(&NativeConfirmOn, On ? 1 : 0);
+    }
     // The local player's pawn (game thread), or null.
     UObject* LocalPawn() {
         auto World = UWorld::GetWorld();
@@ -212,6 +237,7 @@ namespace {
         auto World = UWorld::GetWorld();
         auto Instance = World ? World->OwningGameInstance : nullptr;
         if (Instance) for (auto Player : Instance->LocalPlayers) {
+            if (Player) UpdateNativeConfirmOn((UObject*)Player);
             auto PC = Player ? (UObject*)Player->PlayerController : nullptr;
             if (!PC) continue;
             if (PcPawn == -2) { PcPawn = int32(PC->GetOffset("AcknowledgedPawn")); if (PcPawn < 0) PcPawn = int32(PC->GetOffset("Pawn")); }
@@ -230,6 +256,31 @@ namespace {
                         // never engaged there. The edit tool is excluded below.
                         Build = Item.find("BuildingItemData") != std::string::npos;
                         Edit = Item.find("EditTool") != std::string::npos;
+                        if (Edit)
+                        {
+                            // The edit tool actor stays in hand for a beat after a confirm/kill while
+                            // the weapon swap catches up. bEditConfirmed is set immediately when the
+                            // edit is confirmed, and EditActor clears when the edit session ends; use
+                            // them so PadAssist never sends a second confirm into an already-closed
+                            // edit (B outside edit is Switch Mode and toggles blueprint/pickaxe).
+                            const auto ConfirmOff = Weapon->GetOffset("bEditConfirmed");
+                            if (ConfirmOff != uint32(-1) && GetFromOffset<uint8>(Weapon, ConfirmOff) != 0)
+                                Edit = false;
+                            uint32 ActorOff = uint32(-1);
+                            if (Edit)
+                            {
+                                ActorOff = Weapon->GetOffset("EditActor");
+                                if (ActorOff != uint32(-1) && !GetFromOffset<UObject*>(Weapon, ActorOff))
+                                    Edit = false;
+                            }
+                            static int EditProbeLogs = 0;
+                            if (EditProbeLogs < 2)
+                            {
+                                ++EditProbeLogs;
+                                char Line[128]; snprintf(Line, sizeof(Line), "edit state probe: confirmOff=%d actorOff=%d active=%d",
+                                    (int)ConfirmOff, (int)ActorOff, Edit ? 1 : 0); Log(Line);
+                            }
+                        }
                         static std::string LastItem;
                         static int HoldLogs = 0; // only the first few: they used to fill the whole log (it stops at 200 lines)
                         if (Item != LastItem && HoldLogs < 15) { ++HoldLogs; LastItem = Item; char Line[160]; snprintf(Line, sizeof(Line), "holding %s (%s)", Item.c_str(), Build ? "building piece" : Edit ? "edit tool" : "not a building piece"); Log(Line); }

@@ -99,7 +99,7 @@ void AFortPlayerControllerAthena::GetPlayerViewPoint(AFortPlayerControllerAthena
 static bool SyndicateLockerBuild()
 {
     auto V=VersionInfo.FortniteVersion;
-    return V==1.72 || V==1.8 || V==1.81 || V==1.82 || V==1.11 || (V>=3.5 && V<13); // 11.x: Chapter 2 Season 1; 12.x: Season 2
+    return V==1.72 || V==1.8 || V==1.81 || V==1.82 || V==1.11 || (V>=3.5 && V<19); // Chapter 1 Season 3 through Chapter 2 Season 8 (18.40)
 }
 // Path of a soft object reference, for StaticLoadObject when it is not loaded yet.
 static std::wstring SyndicateSoftPath(FSoftObjectPtr& Soft)

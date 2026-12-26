@@ -57,6 +57,7 @@ bool InBuildMode()
 }
 bool InEditTool() { InBuildMode(); return BuildMode && BuildMode[1] != 0; } // second LONG: the edit tool is in hand
 LONG ScanGen() { InBuildMode(); return BuildMode ? BuildMode[2] : 0; } // third LONG: TurboScan pass counter
+bool NativeEditConfirmOn() { InBuildMode(); return BuildMode && BuildMode[3] != 0; } // fourth LONG: game's own EditConfirmOnRelease is on
 ULONGLONG TriggerSince[4]{};
 HMODULE Self = nullptr;
 wchar_t Flag[MAX_PATH]{};
@@ -92,20 +93,28 @@ void EditOnRelease(DWORD user, PadState* state)
     const bool select = state->Pad.RightTrigger >= TriggerHeld;
     if (!EditOn) { e = {}; return; }
     const bool inEdit = InEditTool();
+    const bool nativeConfirm = NativeEditConfirmOn();
     static bool wasEdit = false; static int editLogs = 0, logs = 0, dropLogs = 0;
+    if (nativeConfirm)
+    {
+        // The game itself confirms on release when EditConfirmOnRelease is on. A second synthetic
+        // B tap lands outside edit and acts as Switch Mode (blueprint <-> pickaxe).
+        if (e.Pending) { e.Pending = false; e.PressFrom = 0; e.PressUntil = 0; LogOnce(dropLogs, 3, "edit on release: native confirm active, dropped synthetic press"); }
+        else if (e.PressUntil) { e.PressFrom = 0; e.PressUntil = 0; }
+    }
     if (e.Pending)
     {
         const LONG gen = ScanGen();
-        if (gen - e.WaitGen >= 2)
+        if (gen - e.WaitGen >= 3)
         {
             if (!inEdit) { e.Pending = false; LogOnce(dropLogs, 3, "edit on release: edit already closed, dropped confirm press"); }
-            else if (now >= e.QueuedAt + 35)
+            else if (now >= e.QueuedAt + 60)
             {
                 e.Pending = false; e.Started = false; e.PressButton = WORD(EditButton);
                 e.PressFrom = now; e.PressUntil = now + 60;
             }
         }
-        else if (now >= e.QueuedAt + 200) e.Pending = false;
+        else if (now >= e.QueuedAt + 250) e.Pending = false;
     }
     const bool pressing = e.PressUntil && now >= e.PressFrom && now < e.PressUntil;
     if (pressing) e.Started = true;
@@ -117,7 +126,7 @@ void EditOnRelease(DWORD user, PadState* state)
     else if (e.Held)
     {
         e.Held = false;
-        if (e.OpenedByPress && inEdit && (e.PickedTile || EditAnyTile) && !e.PressUntil && !e.Pending) { QueueEditPress(e, now); LogOnce(logs, 6, "edit on release: confirmed (edit button let go)"); }
+        if (!nativeConfirm && e.OpenedByPress && inEdit && (e.PickedTile || EditAnyTile) && !e.PressUntil && !e.Pending) { QueueEditPress(e, now); LogOnce(logs, 6, "edit on release: confirmed (edit button let go)"); }
         else if (e.OpenedByPress && !inEdit) LogOnce(logs, 6, "edit on release: edit button let go but the edit tool was not in hand (not looking at a build, or a different edit button in Fortnite)");
     }
     // Select (right trigger) let go in edit mode.
@@ -128,7 +137,7 @@ void EditOnRelease(DWORD user, PadState* state)
         else if (e.SelectHeld)
         {
             e.SelectHeld = false;
-            if (e.SelectInEdit && inEdit && !down && !e.PressUntil && !e.Pending) { QueueEditPress(e, now); LogOnce(logs, 6, "edit on release: confirmed (right trigger let go)"); }
+            if (!nativeConfirm && e.SelectInEdit && inEdit && !down && !e.PressUntil && !e.Pending) { QueueEditPress(e, now); LogOnce(logs, 6, "edit on release: confirmed (right trigger let go)"); }
             e.SelectInEdit = false;
         }
     }
@@ -155,8 +164,9 @@ void ResetOnRelease(DWORD user, PadState* state)
         if (!r.Stage && inEdit)
         {
             // Native Reset Building Edit applies to the open edit; confirm it a beat later.
+            // Wait long enough for any native edit-on-release handling to close the edit first.
             r.Retries = 0; r.WaitGen = ScanGen();
-            r.Stage = 2; r.StageAt = now + 60;
+            r.Stage = 2; r.StageAt = now + 160;
             LogOnce(resetLogs, 8, "reset on release: resetting the open edit, then confirming");
         }
     }
@@ -164,31 +174,36 @@ void ResetOnRelease(DWORD user, PadState* state)
     if (r.Stage == 2 && now >= r.StageAt)
     {
         const LONG gen = ScanGen();
-        if (gen - r.WaitGen >= 2)
+        if (gen - r.WaitGen >= 4)
         {
             if (!inEdit) { r.Stage = 0; LogOnce(resetLogs, 8, "reset on release: edit already closed, no confirm pressed"); }
             else
             {
-                r.Stage = 3; r.Retries = 0;
-                r.PressButton = editBtn; r.PressFrom = now + 5; r.PressUntil = now + 65;
-                r.StageAt = now + 65 + 160;
+                r.Stage = 3; r.Retries = 0; r.WaitGen = gen;
+                r.PressButton = editBtn; r.PressFrom = now; r.PressUntil = now + 60;
+                r.StageAt = now + 60 + 260;
             }
         }
-        else if (now >= r.StageAt + 150) r.Stage = 0;
+        else if (now >= r.StageAt + 250) r.Stage = 0;
     }
     else if (r.Stage == 3)
     {
         if (!inEdit && now >= r.PressUntil) r.Stage = 0;
         else if (now >= r.StageAt)
         {
-            if (inEdit && r.Retries < 2)
+            const LONG gen = ScanGen();
+            if (gen - r.WaitGen >= 4)
             {
-                ++r.Retries;
-                r.PressButton = editBtn; r.PressFrom = now + 5; r.PressUntil = now + 65;
-                r.StageAt = now + 65 + 160;
-                LogOnce(resetLogs, 8, "reset on release: game missed the confirm, pressing edit again");
+                if (!inEdit) r.Stage = 0;
+                else if (r.Retries < 1)
+                {
+                    ++r.Retries; r.WaitGen = gen;
+                    r.PressButton = editBtn; r.PressFrom = now; r.PressUntil = now + 60;
+                    r.StageAt = now + 60 + 260;
+                    LogOnce(resetLogs, 8, "reset on release: game missed the confirm, pressing edit again");
+                }
+                else r.Stage = 0;
             }
-            else r.Stage = 0;
         }
     }
     if (r.PressUntil && now >= r.PressFrom)

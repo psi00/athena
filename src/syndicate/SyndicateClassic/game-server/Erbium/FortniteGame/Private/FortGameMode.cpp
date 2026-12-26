@@ -104,23 +104,57 @@ static std::vector<SyndicateHenchmanRecord> SyndicateHenchmen;
 // player controller (99 SpectraBots) on every network tick.
 static std::vector<AFortPlayerPawnAthena*> SyndicateHumanPawns;
 
+// A cooked 14.40 bot data can expose a StartupInventory whose element layout does not
+// match the raw pointer array older builds use, so a blind dereference crashed the host.
+// Check every level against committed, readable memory before touching it.
+static bool SyndicateReadable(const void* P, size_t Size)
+{
+    if ((uintptr_t)P < 0x10000 || !Size) return false;
+    auto Cur = (const uint8_t*)P;
+    auto End = Cur + Size;
+    if (End < Cur) return false;
+    while (Cur < End)
+    {
+        MEMORY_BASIC_INFORMATION M{};
+        if (!VirtualQuery(Cur, &M, sizeof(M))) return false;
+        if (M.State != MEM_COMMIT || (M.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
+        auto RegionEnd = (const uint8_t*)M.BaseAddress + M.RegionSize;
+        if (RegionEnd <= Cur) return false;
+        Cur = RegionEnd;
+    }
+    return true;
+}
+
+static bool SyndicateSafeObject(const UObject* Obj)
+{
+    if (!Obj || !SyndicateReadable(Obj, 0x28)) return false;
+    auto Cls = *(const UObject* const*)((const uint8_t*)Obj + 0x10);
+    return Cls && SyndicateReadable(Cls, 0x40) && SyndicateReadable(*(const void* const*)((const uint8_t*)Cls + 0x30), 8);
+}
+
 // Pick a ranged weapon from the bot data's startup inventory, then fall back to the common
 // Chapter 2 assault rifle. The Deadpool boss data has no usable starter weapon of its own.
 static UFortItemDefinition* SyndicateHenchmanWeaponDef(UObject* BotData)
 {
-    if (BotData)
+    if (SyndicateSafeObject(BotData))
     {
         if (auto Off = BotData->GetOffset("StartupInventory"); Off != uint32(-1))
         {
             auto Startup = GetFromOffset<UObject*>(BotData, Off);
-            if (Startup)
+            if (SyndicateSafeObject(Startup))
             {
                 if (auto ItemsOff = Startup->GetOffset("Items"); ItemsOff != uint32(-1))
                 {
                     auto& Items = GetFromOffset<TArray<UFortItemDefinition*>>(Startup, ItemsOff);
-                    for (int I = 0; I < Items.Num(); ++I)
-                        if (Items[I] && Items[I]->IsA(UFortWeaponRangedItemDefinition::StaticClass()))
-                            return Items[I];
+                    const int N = Items.Num();
+                    auto Data = Items.GetData();
+                    if (N > 0 && N <= 64 && Data && SyndicateReadable(Data, (size_t)N * sizeof(void*)))
+                        for (int I = 0; I < N; ++I)
+                        {
+                            auto Item = Items[I];
+                            if (SyndicateSafeObject(Item) && Item->IsA(UFortWeaponRangedItemDefinition::StaticClass()))
+                                return Item;
+                        }
                 }
             }
         }
@@ -162,19 +196,26 @@ static AFortInventory* SyndicateEnsureHenchmanInventory(AActor* PC)
 // alongside its Midas weapon; the native manager never added it on our manual spawn path.
 static void SyndicateGiveStartupExtras(AFortInventory* Inv, UObject* BotData, UFortItemDefinition* Equipped)
 {
-    if (!Inv || !BotData) return;
+    if (!Inv || !SyndicateSafeObject(BotData)) return;
     auto Off = BotData->GetOffset("StartupInventory");
     if (Off == uint32(-1)) return;
     auto Startup = GetFromOffset<UObject*>(BotData, Off);
-    if (!Startup) return;
+    if (!SyndicateSafeObject(Startup)) return;
     auto ItemsOff = Startup->GetOffset("Items");
     if (ItemsOff == uint32(-1)) return;
     auto& Items = GetFromOffset<TArray<UFortItemDefinition*>>(Startup, ItemsOff);
-    printf("[Syndicate][AITest] startup extras=%d\n", Items.Num());
-    for (int I = 0; I < Items.Num(); ++I)
+    const int N = Items.Num();
+    auto Data = Items.GetData();
+    printf("[Syndicate][AITest] startup extras=%d\n", N);
+    if (N <= 0 || N > 64 || !Data || !SyndicateReadable(Data, (size_t)N * sizeof(void*)))
+    {
+        printf("[Syndicate][AITest] startup extras unreadable layout\n");
+        return;
+    }
+    for (int I = 0; I < N; ++I)
     {
         auto Def = Items[I];
-        if (!Def || Def == Equipped) continue;
+        if (!SyndicateSafeObject(Def) || Def == Equipped) continue;
         printf("[Syndicate][AITest] startup extra %s\n", Def->Name.ToString().c_str());
         int Ammo = Def->IsA(UFortWeaponRangedItemDefinition::StaticClass()) ? 30 : 0;
         Inv->GiveItem(Def, 1, Ammo, 0, false, true);
@@ -905,6 +946,8 @@ static AFortPlayerPawnAthena* SyndicateSpawnExtraHenchman(
     else if (BotName.find("POI_SJI") != std::string::npos) Rec.BossKey = "Skye";
     else if (BotName.find("POI_Yacht") != std::string::npos) Rec.BossKey = "Meowscles";
     else if (BotName.find("POI_HDP") != std::string::npos) Rec.BossKey = "Deadpool";
+    else if (BotName.find("POI_Box") != std::string::npos) Rec.BossKey = "BoxBoss";
+    else if (BotName.find("POI_Fortilla") != std::string::npos) Rec.BossKey = "Fortilla";
     Rec.WeaponDef = SyndicateLastHenchmanWeapon;
     Rec.InventoryDrops = SyndicateCollectInventoryDrops(PC);
     Rec.LastLoc = NewPawn->K2_GetActorLocation();
@@ -954,7 +997,12 @@ static int SyndicateLoadPoiMangLevels(UWorld* World)
         L"/Game/Athena/AI/MANG/Apollo_POI_OilRig_MANG",
         L"/Game/Athena/AI/MANG/Apollo_POI_MountainBase_MANG",
         L"/Game/Athena/AI/MANG/Apollo_POI_SJI_MANG",
-        L"/Game/Athena/AI/MANG/Apollo_POI_Yacht_MANG"
+        L"/Game/Athena/AI/MANG/Apollo_POI_Yacht_MANG",
+        // 14.40 (Chapter 2 Season 4) keeps these MANG layers under numbered POI names.
+        L"/Game/Athena/AI/MANG/Apollo_POI_OilRig2_MANG",
+        L"/Game/Athena/AI/MANG/Apollo_POI_MountainBase_001_MANG",
+        L"/Game/Athena/AI/MANG/Apollo_POI_SJI_001_MANG",
+        L"/Game/Athena/AI/MANG/Apollo_POI_Yacht_001_MANG"
     };
 
     auto LSClass = FindClass("LevelStreamingDynamic");
@@ -1179,17 +1227,21 @@ static bool SyndicateSpawnAgencyGroup()
     // mythic weapon, keycard, pawn class and boss controller; the henchmen use the generic
     // Ego loadout data. Spawn points come from the native patrol paths nearest the volume.
     auto BotDataClass = FindClass("FortAthenaAIBotCustomizationData");
-    struct FBossEntry { const char* Needle; const char* Needle2; const char* Needle3; const wchar_t* DataPath; };
+    struct FBossEntry { const char* Needle; const char* Needle2; const char* Needle3; const wchar_t* DataPath; const wchar_t* AltPath; };
     // Use the faction-specific boss data. The plain POI asset gives the default outfit;
     // _Ego is the GHOST look and _Alter the SHADOW look (same split as the henchmen).
+    // 14.40 only ships the renamed Agency_2 / Box / Fortilla boss assets, so try the
+    // build-specific path first and fall back to the older 12.x names.
     const FBossEntry BossEntries[] = {
-        { "Agency",       "",        "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_Ego.BotData_MANG_POI_Agency_Ego" },
-        { "OilRig",       "Rig",     "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_OilRig_Alter.BotData_MANG_POI_OilRig_Alter" },
-        { "MountainBase", "Grotto",  "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_MountainBase_Alter.BotData_MANG_POI_MountainBase_Alter" },
-        { "HMW",          "Hydro",   "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_HMW.BotData_MANG_POI_HMW" },
-        { "SJI",          "Shark",   "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_SJI_Ego.BotData_MANG_POI_SJI_Ego" },
-        { "Yacht",        "",        "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Yacht_Ego.BotData_MANG_POI_Yacht_Ego" },
-        { "HDP",          "Deadpool","",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_HDP.BotData_MANG_POI_HDP" }
+        { "Agency",       "",        "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_Ego.BotData_MANG_POI_Agency_Ego" },
+        { "OilRig",       "Rig",     "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_OilRig_Alter.BotData_MANG_POI_OilRig_Alter", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2" },
+        { "MountainBase", "Grotto",  "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_MountainBase_Alter.BotData_MANG_POI_MountainBase_Alter", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2" },
+        { "HMW",          "Hydro",   "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_HMW.BotData_MANG_POI_HMW", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Box.BotData_MANG_POI_Box" },
+        { "SJI",          "Shark",   "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_SJI_Ego.BotData_MANG_POI_SJI_Ego", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2" },
+        { "Yacht",        "",        "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Yacht_Ego.BotData_MANG_POI_Yacht_Ego", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2" },
+        { "HDP",          "Deadpool","",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_HDP.BotData_MANG_POI_HDP", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2" },
+        { "Box",          "Catty",   "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Box.BotData_MANG_POI_Box", nullptr },
+        { "Fortilla",     "",        "",        L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Fortilla.BotData_MANG_POI_Fortilla", nullptr }
     };
     const wchar_t* HenchmanPaths[] = {
         L"/Game/Athena/AI/MANG/BotData/BotData_MANG_Assault_Ego.BotData_MANG_Assault_Ego",
@@ -1205,6 +1257,23 @@ static bool SyndicateSpawnAgencyGroup()
     };
     const int BossCount = sizeof(BossEntries) / sizeof(BossEntries[0]);
     bool BossUsed[sizeof(BossEntries) / sizeof(BossEntries[0])]{};
+    auto LoadBossData = [&](int Index) -> UObject*
+    {
+        if (!BotDataClass || Index < 0 || Index >= BossCount) return nullptr;
+        if (auto D = (UObject*)StaticLoadObject(BossEntries[Index].DataPath, BotDataClass)) return D;
+        if (BossEntries[Index].AltPath)
+            if (auto D = (UObject*)StaticLoadObject(BossEntries[Index].AltPath, BotDataClass)) return D;
+        // Last resort so a boss still appears on builds that renamed the POI asset.
+        static const wchar_t* Fallbacks[] = {
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2",
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Box.BotData_MANG_POI_Box",
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Fortilla.BotData_MANG_POI_Fortilla",
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_Ego.BotData_MANG_POI_Agency_Ego"
+        };
+        for (auto Path : Fallbacks)
+            if (auto D = (UObject*)StaticLoadObject(Path, BotDataClass)) return D;
+        return nullptr;
+    };
 
     struct FPathPoint { AActor* Path; FVector Loc; FRotator Rot; };
     std::vector<FPathPoint> PathPoints;
@@ -1274,6 +1343,8 @@ static bool SyndicateSpawnAgencyGroup()
                     else if (N.find("tntina") != std::string::npos) AliveBossNames.insert("TnTina");
                     else if (N.find("meowscles") != std::string::npos) AliveBossNames.insert("Meowscles");
                     else if (N.find("deadpool") != std::string::npos || N.find("hdp") != std::string::npos) AliveBossNames.insert("Deadpool");
+                    else if (N.find("box") != std::string::npos) AliveBossNames.insert("BoxBoss");
+                    else if (N.find("fortilla") != std::string::npos) AliveBossNames.insert("Fortilla");
                 }
                 Ctrls2.Free();
             }
@@ -1320,6 +1391,8 @@ static bool SyndicateSpawnAgencyGroup()
                 else if (SN.find("Boss_POI_Yacht") != std::string::npos) { BossIdx = 5; SkipBoss = true; }
                 else if (SN.find("POI_HDP") != std::string::npos) BossIdx = 6;
                 else if (SN.find("POI_HMW") != std::string::npos) { HenchOnly = true; CattySpawner = true; }
+                else if (SN.find("POI_Box") != std::string::npos || SN.find("Catty") != std::string::npos) BossIdx = 7;
+                else if (SN.find("POI_Fortilla") != std::string::npos) BossIdx = 8;
                 else continue;
                 if (!SeenSpawners.insert(SN).second) continue;
 
@@ -1332,6 +1405,8 @@ static bool SyndicateSpawnAgencyGroup()
                     case 4: WantedBoss = "Skye"; break;
                     case 5: WantedBoss = "Meowscles"; break;
                     case 6: WantedBoss = "Deadpool"; break;
+                    case 7: WantedBoss = "BoxBoss"; break;
+                    case 8: WantedBoss = "Fortilla"; break;
                 }
                 if (WantedBoss && AliveBossNames.count(WantedBoss))
                     printf("[Syndicate][AITest] native boss %s already present; skip %s\n",
@@ -1374,7 +1449,7 @@ static bool SyndicateSpawnAgencyGroup()
                 {
                     FVector BossLoc = Cand.empty() ? Loc : Cand[0].second->Loc;
                     AActor* BossPath = Cand.empty() ? SyndicateCreatePatrolLoop(BossLoc, 1000.0) : Cand[0].second->Path;
-                    auto Data = (UObject*)StaticLoadObject(BossEntries[BossIdx].DataPath, BotDataClass);
+                    auto Data = LoadBossData(BossIdx);
                     if (Data && SyndicateSpawnExtraHenchman(BotManager, Data, BossLoc, Rot,
                         BossPath ? BossPath : Spawner, GameMode, GameState, HumanTeam))
                     {
@@ -1499,7 +1574,7 @@ static bool SyndicateSpawnAgencyGroup()
                     BossEntries[BossIndex].Needle, ChosenTag.c_str(), VolLoc.X, VolLoc.Y, VolLoc.Z);
 
             BossUsed[BossIndex] = true;
-            auto BossData = BotDataClass ? (UObject*)StaticLoadObject(BossEntries[BossIndex].DataPath, BotDataClass) : nullptr;
+            auto BossData = LoadBossData(BossIndex);
             int BossPoint = TakeNearest(VolLoc);
             if (!BossData || BossPoint < 0) continue;
 
@@ -1539,7 +1614,7 @@ static bool SyndicateSpawnAgencyGroup()
         int AP = TakeNearest(AgencyAnchor);
         if (AP >= 0)
         {
-            auto BossData = BotDataClass ? (UObject*)StaticLoadObject(BossEntries[0].DataPath, BotDataClass) : nullptr;
+            auto BossData = LoadBossData(0);
             auto BossLoop = SyndicateCreatePatrolLoop(PathPoints[AP].Loc, 1000.0);
             printf("[Syndicate][AITest] agency fallback boss loc=%.0f,%.0f,%.0f\n",
                 PathPoints[AP].Loc.X, PathPoints[AP].Loc.Y, PathPoints[AP].Loc.Z);
@@ -2294,7 +2369,7 @@ static UObject* SyndicateBotDataForPawn(const std::string& PN)
 {
     struct FMap { const char* Needle; const wchar_t* Path; };
     static const FMap Maps[] = {
-        { "Boss_Midas",          L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency.BotData_MANG_POI_Agency" },
+        { "Boss_Midas",          L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2" },
         { "Boss_HeadOfSecurity", L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_MountainBase.BotData_MANG_POI_MountainBase" },
         { "Boss_TnTina",         L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_OilRig.BotData_MANG_POI_OilRig" },
         { "Boss_AdventureGirl",  L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_SJI.BotData_MANG_POI_SJI" },
@@ -2304,8 +2379,17 @@ static UObject* SyndicateBotDataForPawn(const std::string& PN)
     };
     auto Class = FindClass("FortAthenaAIBotCustomizationData");
     for (auto& M : Maps)
-        if (PN.find(M.Needle) != std::string::npos)
-            return Class ? (UObject*)StaticLoadObject(M.Path, Class) : nullptr;
+        if (PN.find(M.Needle) != std::string::npos && Class)
+            if (auto D = (UObject*)StaticLoadObject(M.Path, Class)) return D;
+    if (PN.find("Boss_") != std::string::npos && Class)
+    {
+        for (const wchar_t* Path : {
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2",
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Box.BotData_MANG_POI_Box",
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Fortilla.BotData_MANG_POI_Fortilla",
+            L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_Ego.BotData_MANG_POI_Agency_Ego" })
+            if (auto D = (UObject*)StaticLoadObject(Path, Class)) return D;
+    }
     return nullptr;
 }
 
@@ -2462,14 +2546,13 @@ static void SyndicateDropHenchmanLoot(SyndicateHenchmanRecord& B, const FVector&
 
 void SyndicateNativeHenchmanTick()
 {
-    // MANG henchmen/bosses only exist in Chapter 2 Season 2 (12.x). Do not touch older
-    // seasons' nav system, spawners, inventories or bots.
-    // Written and checked on 12.50 only: on 12.00 loading them read a bad name and stopped the server.
-    // TILTED_HENCHMEN=1 tries them on the other 12.x builds.
-    if (VersionInfo.FortniteVersion < 12.0 || VersionInfo.FortniteVersion >= 13.0)
+    // MANG henchmen/bosses exist across Chapter 2 (12.x added them, 13-18 still carry
+    // the MANG POI layers/bot data). Do not touch older or post-Chapter 2 nav/spawners.
+    if (VersionInfo.FortniteVersion < 12.0 || VersionInfo.FortniteVersion >= 19.0)
         return;
-    static const bool Checked = std::abs(double(VersionInfo.FortniteVersion) - 12.50) < 0.001 || GetEnvironmentVariableW(L"TILTED_HENCHMEN", nullptr, 0) > 0;
-    if (!Checked)
+    // 12.00 still has the older property layout (FField starts at 12.10): loading the MANG levels there read a
+    // bad name and stopped the server.
+    if (VersionInfo.FortniteVersion < 12.10)
         return;
 
     LARGE_INTEGER PerfC, PerfF;

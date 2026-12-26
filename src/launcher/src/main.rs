@@ -81,6 +81,9 @@ fn find_file_recursive(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
     if direct.is_file() { return Some(direct); }
     if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
+            let fname = e.file_name();
+            let fname = fname.to_string_lossy();
+            if fname.eq_ignore_ascii_case("node_modules") || fname == ".git" { continue; }
             if let Ok(ft) = e.file_type() {
                 if ft.is_dir() {
                     if let Some(found) = find_file_recursive(&e.path(), name, depth - 1) {
@@ -106,8 +109,8 @@ fn find_mongod_in_runtime(rt: &Path) -> Option<PathBuf> {
         if p.is_file() { return Some(p); }
     }
     let deps = rt.join("Dependencies");
-    if let Some(p) = find_file_recursive(&deps, "mongod.exe", 4) { return Some(p); }
-    find_file_recursive(rt, "mongod.exe", 3)
+    if let Some(p) = find_file_recursive(&deps, "mongod.exe", 8) { return Some(p); }
+    find_file_recursive(rt, "mongod.exe", 8)
 }
 
 fn find_mongod(cfg: &Config) -> Option<PathBuf> {
@@ -964,6 +967,11 @@ fn ensure_mongo(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(), S
     };
     let log = db_dir.join("mongodb.log");
     let mut cmd = Command::new(&mongod);
+    if let Some(mongod_dir) = mongod.parent() {
+        if let Ok(path) = std::env::var("PATH") {
+            cmd.env("PATH", format!("{};{}", mongod_dir.display(), path));
+        }
+    }
     cmd.arg("--dbpath").arg(&db_dir)
         .arg("--bind_ip").arg("127.0.0.1")
         .arg("--port").arg(cfg.mongo_port.to_string())
@@ -977,13 +985,34 @@ fn ensure_mongo(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(), S
     Ok(())
 }
 
+fn find_entry_root(root: &Path, rel: &str) -> PathBuf {
+    if root.join(rel).is_file() { return root.to_path_buf(); }
+    fn walk(dir: &Path, rel: &str, depth: u32) -> Option<PathBuf> {
+        if depth == 0 || !dir.is_dir() { return None; }
+        if dir.join(rel).is_file() { return Some(dir.to_path_buf()); }
+        let rd = fs::read_dir(dir).ok()?;
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.eq_ignore_ascii_case("node_modules") || name == ".git" { continue; }
+            if e.file_type().ok().map(|t| t.is_dir()).unwrap_or(false) {
+                if let Some(found) = walk(&e.path(), rel, depth - 1) { return Some(found); }
+            }
+        }
+        None
+    }
+    walk(root, rel, 6).unwrap_or_else(|| root.to_path_buf())
+}
+
 fn ensure_backend(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(), String> {
     if port_open(cfg.backend_port) {
         log_line(app, format!("backend already listening on {}", cfg.backend_port));
         return Ok(());
     }
+    let rt = PathBuf::from(&cfg.runtime_dir);
+    let root = find_entry_root(&rt, "src/index.js");
     let mut cmd = Command::new(&cfg.node_exe);
-    cmd.arg("src/index.js").current_dir(&cfg.runtime_dir);
+    cmd.arg(root.join("src").join("index.js")).current_dir(&root);
     cmd.env("XMPP_PORT", cfg.xmpp_port.to_string());
     backend_env(&mut cmd, cfg);
     spawn_child(state, app, "backend", &mut cmd, false)?;
@@ -998,8 +1027,10 @@ fn ensure_matchmaker(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<
     if port_open(cfg.matchmaker_port) {
         return Ok(());
     }
+    let rt = PathBuf::from(&cfg.runtime_dir);
+    let root = find_entry_root(&rt, "Matchmaker/index.js");
     let mut cmd = Command::new(&cfg.node_exe);
-    cmd.arg("Matchmaker/index.js").current_dir(&cfg.runtime_dir);
+    cmd.arg(root.join("Matchmaker").join("index.js")).current_dir(&root);
     backend_env(&mut cmd, cfg);
     spawn_child(state, app, "matchmaker", &mut cmd, false)?;
     wait_port(cfg.matchmaker_port, Duration::from_secs(30));
@@ -1046,24 +1077,79 @@ fn exe_dir() -> PathBuf {
         .unwrap_or_default()
 }
 
-fn resolve_dlls_dir(cfg: &Config) -> Option<PathBuf> {
-    if !cfg.dlls_dir.trim().is_empty() {
-        let p = PathBuf::from(&cfg.dlls_dir);
-        if p.is_dir() {
-            return Some(p);
+fn dlls_dir_rank(dir: &Path) -> Option<usize> {
+    if !dir.is_dir() { return None; }
+    for req in ["Erbium.dll", "cobalt.dll", "SyndicateClient.dll", "SyndicatePadAssist.dll"] {
+        if !dir.join(req).is_file() { return None; }
+    }
+    let mut score = 0;
+    for opt in ["SyndicateConsoleRecovery.dll", "SyndicateMenu.dll", "Syndicate1040.dll", "SyndicateStudio.dll"] {
+        if dir.join(opt).is_file() { score += 1; }
+    }
+    Some(score)
+}
+
+fn find_dlls_dir_recursive(root: &Path, depth: u32) -> Option<(PathBuf, usize)> {
+    if depth == 0 || !root.is_dir() { return None; }
+    let mut best = dlls_dir_rank(root).map(|s| (root.to_path_buf(), s));
+    let Ok(rd) = fs::read_dir(root) else { return best; };
+    for e in rd.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if name.eq_ignore_ascii_case("node_modules") || name.eq_ignore_ascii_case("target") || name == ".git" { continue; }
+        if e.file_type().ok().map(|t| t.is_dir()).unwrap_or(false) {
+            if let Some((p, s)) = find_dlls_dir_recursive(&e.path(), depth - 1) {
+                if best.as_ref().map(|(_, bs)| s > *bs).unwrap_or(true) { best = Some((p, s)); }
+            }
         }
     }
+    best
+}
+
+fn resolve_dlls_dir(cfg: &Config) -> Option<PathBuf> {
     let exe = exe_dir();
-    [
-        exe.join("dlls"),
-        exe.join("../dev/dlls"),
-        exe.join("../../dev/dlls"),
-        exe.join("../../../dev/dlls"),
-        exe.join("../../../../dev/dlls"),
-    ]
-    .into_iter()
-    .find(|p| p.is_dir())
-    .map(|p| fs::canonicalize(&p).unwrap_or(p))
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if !cfg.dlls_dir.trim().is_empty() {
+        candidates.push(PathBuf::from(&cfg.dlls_dir));
+    }
+    candidates.push(exe.join("dlls"));
+    candidates.push(exe.join("../dev/dlls"));
+    candidates.push(exe.join("../../dev/dlls"));
+    candidates.push(exe.join("../../../dev/dlls"));
+    candidates.push(exe.join("../../../../dev/dlls"));
+    let runtime = PathBuf::from(&cfg.runtime_dir);
+    candidates.push(runtime.join("dlls"));
+    candidates.push(runtime.join("dev").join("dlls"));
+    // Prefer a directory that actually holds all required DLLs.
+    let mut best: Option<(PathBuf, usize)> = None;
+    for c in &candidates {
+        if let Some(score) = dlls_dir_rank(c) {
+            if best.as_ref().map(|(_, bs)| score > *bs).unwrap_or(true) {
+                best = Some((c.clone(), score));
+            }
+        }
+    }
+    // Otherwise search recursively inside runtime and next to the exe.
+    if best.is_none() {
+        if let Some(found) = find_dlls_dir_recursive(&runtime, 5) { best = Some(found); }
+    }
+    if best.is_none() && !exe.as_os_str().is_empty() {
+        let mut cur = exe.clone();
+        for _ in 0..4 {
+            if cur.join("runtime").is_dir() {
+                if let Some(found) = find_dlls_dir_recursive(&cur.join("runtime"), 5) { best = Some(found); break; }
+            }
+            if let Some(parent) = cur.parent() { cur = parent.to_path_buf(); } else { break; }
+        }
+    }
+    if let Some((p, _)) = best {
+        return Some(fs::canonicalize(&p).unwrap_or(p));
+    }
+    // Preserve the old fallback so the launch error names the missing module.
+    candidates
+        .into_iter()
+        .find(|p| p.is_dir())
+        .map(|p| fs::canonicalize(&p).unwrap_or(p))
 }
 
 fn read_log_text(path: &Path) -> String {
