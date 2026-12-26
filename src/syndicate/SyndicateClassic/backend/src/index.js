@@ -15,6 +15,7 @@ import Utils from "./Utils/Utils.js";
 import log from "./Utils/log.js";
 import { DateAddHours } from "./Routes/auth.js";
 import "./discord/index.js";
+import "./snow-relay.mjs"; // starts the local TesterGate relay with the backend
 import { v4 } from "uuid";
 
 import dotenv from "dotenv";
