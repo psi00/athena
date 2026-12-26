@@ -104,23 +104,57 @@ static std::vector<SyndicateHenchmanRecord> SyndicateHenchmen;
 // player controller (99 SpectraBots) on every network tick.
 static std::vector<AFortPlayerPawnAthena*> SyndicateHumanPawns;
 
+// A cooked 14.40 bot data can expose a StartupInventory whose element layout does not
+// match the raw pointer array older builds use, so a blind dereference crashed the host.
+// Check every level against committed, readable memory before touching it.
+static bool SyndicateReadable(const void* P, size_t Size)
+{
+    if ((uintptr_t)P < 0x10000 || !Size) return false;
+    auto Cur = (const uint8_t*)P;
+    auto End = Cur + Size;
+    if (End < Cur) return false;
+    while (Cur < End)
+    {
+        MEMORY_BASIC_INFORMATION M{};
+        if (!VirtualQuery(Cur, &M, sizeof(M))) return false;
+        if (M.State != MEM_COMMIT || (M.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
+        auto RegionEnd = (const uint8_t*)M.BaseAddress + M.RegionSize;
+        if (RegionEnd <= Cur) return false;
+        Cur = RegionEnd;
+    }
+    return true;
+}
+
+static bool SyndicateSafeObject(const UObject* Obj)
+{
+    if (!Obj || !SyndicateReadable(Obj, 0x28)) return false;
+    auto Cls = *(const UObject* const*)((const uint8_t*)Obj + 0x10);
+    return Cls && SyndicateReadable(Cls, 0x40) && SyndicateReadable(*(const void* const*)((const uint8_t*)Cls + 0x30), 8);
+}
+
 // Pick a ranged weapon from the bot data's startup inventory, then fall back to the common
 // Chapter 2 assault rifle. The Deadpool boss data has no usable starter weapon of its own.
 static UFortItemDefinition* SyndicateHenchmanWeaponDef(UObject* BotData)
 {
-    if (BotData)
+    if (SyndicateSafeObject(BotData))
     {
         if (auto Off = BotData->GetOffset("StartupInventory"); Off != uint32(-1))
         {
             auto Startup = GetFromOffset<UObject*>(BotData, Off);
-            if (Startup)
+            if (SyndicateSafeObject(Startup))
             {
                 if (auto ItemsOff = Startup->GetOffset("Items"); ItemsOff != uint32(-1))
                 {
                     auto& Items = GetFromOffset<TArray<UFortItemDefinition*>>(Startup, ItemsOff);
-                    for (int I = 0; I < Items.Num(); ++I)
-                        if (Items[I] && Items[I]->IsA(UFortWeaponRangedItemDefinition::StaticClass()))
-                            return Items[I];
+                    const int N = Items.Num();
+                    auto Data = Items.GetData();
+                    if (N > 0 && N <= 64 && Data && SyndicateReadable(Data, (size_t)N * sizeof(void*)))
+                        for (int I = 0; I < N; ++I)
+                        {
+                            auto Item = Items[I];
+                            if (SyndicateSafeObject(Item) && Item->IsA(UFortWeaponRangedItemDefinition::StaticClass()))
+                                return Item;
+                        }
                 }
             }
         }
@@ -162,19 +196,26 @@ static AFortInventory* SyndicateEnsureHenchmanInventory(AActor* PC)
 // alongside its Midas weapon; the native manager never added it on our manual spawn path.
 static void SyndicateGiveStartupExtras(AFortInventory* Inv, UObject* BotData, UFortItemDefinition* Equipped)
 {
-    if (!Inv || !BotData) return;
+    if (!Inv || !SyndicateSafeObject(BotData)) return;
     auto Off = BotData->GetOffset("StartupInventory");
     if (Off == uint32(-1)) return;
     auto Startup = GetFromOffset<UObject*>(BotData, Off);
-    if (!Startup) return;
+    if (!SyndicateSafeObject(Startup)) return;
     auto ItemsOff = Startup->GetOffset("Items");
     if (ItemsOff == uint32(-1)) return;
     auto& Items = GetFromOffset<TArray<UFortItemDefinition*>>(Startup, ItemsOff);
-    printf("[Syndicate][AITest] startup extras=%d\n", Items.Num());
-    for (int I = 0; I < Items.Num(); ++I)
+    const int N = Items.Num();
+    auto Data = Items.GetData();
+    printf("[Syndicate][AITest] startup extras=%d\n", N);
+    if (N <= 0 || N > 64 || !Data || !SyndicateReadable(Data, (size_t)N * sizeof(void*)))
+    {
+        printf("[Syndicate][AITest] startup extras unreadable layout\n");
+        return;
+    }
+    for (int I = 0; I < N; ++I)
     {
         auto Def = Items[I];
-        if (!Def || Def == Equipped) continue;
+        if (!SyndicateSafeObject(Def) || Def == Equipped) continue;
         printf("[Syndicate][AITest] startup extra %s\n", Def->Name.ToString().c_str());
         int Ammo = Def->IsA(UFortWeaponRangedItemDefinition::StaticClass()) ? 30 : 0;
         Inv->GiveItem(Def, 1, Ammo, 0, false, true);
