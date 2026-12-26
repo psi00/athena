@@ -14,9 +14,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.resolve(__dirname, "../../Server");
 const LTM_SLOT_IMAGE_DIR = path.join(__dirname, "../local/ContentPages/images/ltms");
 const DEFAULT_LTM_SLOTS = {
-  Playlist_SolidGold_Solo: { mode: "solidgold", display_name: "Solid Gold", image: "solid-gold.jpg" },
+  Playlist_SolidGold_Solo: { mode: "solidgoldsquads", display_name: "Solid Gold Squads", image: "solid-gold.jpg" },
   Playlist_50v50: { mode: "50v50", display_name: "50v50", image: "50v50.jpg" },
-  Playlist_Low_Solo: { mode: "oneshot", display_name: "One Shot", image: "one-shot.jpg" },
+  Playlist_Low_Solo: { mode: "unvaultedsquads", display_name: "Unvaulted Squads", image: "unvaulted-s10.jpg" },
 };
 function ltmSlots() {
   try {
@@ -106,7 +106,7 @@ app.get("/content/api/pages/*", async (req, res) => {
       {playlist_name:'Playlist_Playground',display_name:'Playground',image:'http://127.0.0.1:3551/contentpages/ltms/playground.jpg'},
     ];
     Contentpages.playlistinformation.playlist_info.playlists.unshift(...playlists.map(p=>({...p,hidden:false,special_border:'None',_type:'FortPlaylistInfo'})));
-  } else if(['5.10','6.20','7.40','8.50','9.40','10.31','11.00','12.50'].includes(client)){
+  } else if(['5.10','6.20','7.40','8.50','9.40','10.31','11.00','12.50','13.40','14.40','14.60','15.10','16.00','17.50','18.40'].includes(client)){
     Contentpages.playlistinformation.playlist_info.playlists.unshift({playlist_name:'Playlist_Playground',display_name:'Playground',hidden:false,special_border:'None',_type:'FortPlaylistInfo'});
   }
   res.json(Contentpages);

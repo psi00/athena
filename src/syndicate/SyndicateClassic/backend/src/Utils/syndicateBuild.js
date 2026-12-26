@@ -11,7 +11,7 @@ export function clientBuild(userAgent='') {
  if(/(?:Release-(?:Live|Cert)-CL-|CL-?)3741772(?:\D|$)/i.test(ua)||/-3741772\+{3}Fortnite\+Release-(?:Live|Cert)(?:\W|$)/i.test(ua))return '1.8.2';
  if(/Release-3\.5-CL-4000805(?:\D|$)/i.test(ua)||/-4000805\+{3}Fortnite\+Release-3\.5(?:\W|$)/i.test(ua))return '3.5.1';
  // Seasons 6-10 (6.20, 7.40, 8.50, 9.40, 10.31, 10.40) identify themselves by their release name.
- const later=/Release-(6\.20|7\.40|8\.50|9\.40|10\.31|10\.40|11\.00|19\.00)(?:-|\s|$)/i.exec(ua); // 11.00: Chapter 2 Season 1 (Dev Kit). 19.00: Chapter 3 Season 1 (Dev Kit, experimental)
+ const later=/Release-(6\.20|7\.40|8\.50|9\.40|10\.31|10\.40|11\.00|13\.40|14\.40|14\.60|15\.10|16\.00|17\.50|18\.40|19\.00)(?:-|\s|$)/i.exec(ua); // 11.00: Chapter 2 Season 1 (Dev Kit). 19.00: Chapter 3 Season 1 (Dev Kit, experimental)
  if(later)return later[1];
  // Chapter 2 Season 2: any 12.xx point release (12.00..12.61) is treated as the one 12.50 slot.
  if(/Release-12\.\d+(?:-|\s|$)/i.test(ua))return '12.50';

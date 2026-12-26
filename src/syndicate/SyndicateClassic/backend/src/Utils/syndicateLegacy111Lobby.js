@@ -11,7 +11,7 @@ export function cloudTextForClient(file,userAgent,hotfixes){
  if(['1.7.2','1.8.2','1.11'].includes(build) && key==='defaultengine')return (normal?.split('[/Script/Qos.QosRegionManager]')[0]||'').replaceAll('bUseSSL=false','bUseSSL=true').replace(/ServerAddr=.*$/gm,'ServerAddr="127.0.0.1"').replace(/ServerPort=.*$/gm,'ServerPort=7071\nbUsePlainTextAuth=true');
  // Seasons 3 and 5-10 get an explicit Solo/Duo/Squad lobby list (unused fields are ignored). Season 3
  // used the shared list, which had Squads switched off and an Arena entry that build does not have.
- if(['2.5','3.5.1','5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50'].includes(build) && key==='defaultgame'){let g=normal.replace(/^\+?FrontEndPlaylistData=.*$/gm,'');
+ if(['2.5','3.5.1','5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.40','14.60','15.10','16.00','17.50','18.40'].includes(build) && key==='defaultgame'){let g=normal.replace(/^\+?FrontEndPlaylistData=.*$/gm,'');
   // Dev Kit 11.00: drop the "Creative -> UNAVAILABLE" relabel so the Creative button is clickable to
   // experiment. Island streaming is still broken on UE4, so expect empty sea until that's solved.
   if(process.env.TILTED_DEVKIT==='1' && build==='11.00')g=g.replace(/^\+TextReplacements=.*NativeString="Creative".*$/gm,'');
@@ -21,8 +21,8 @@ export function cloudTextForClient(file,userAgent,hotfixes){
 +FrontEndPlaylistData=(PlaylistName=Playlist_DefaultSolo,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=true,bVisibleWhenDisabled=true,CategoryIndex=0,DisplayPriority=0))
 +FrontEndPlaylistData=(PlaylistName=Playlist_DefaultDuo,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,CategoryIndex=0,DisplayPriority=1))
 +FrontEndPlaylistData=(PlaylistName=Playlist_DefaultSquad,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,CategoryIndex=0,DisplayPriority=2))
-`+(['8.50','9.40','10.31','10.40','11.00','12.50'].includes(build)?`+FrontEndPlaylistData=(PlaylistName=Playlist_ShowdownAlt_Solo,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,CategoryIndex=0,DisplayPriority=3))
-`:'')+(['5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50'].includes(build)?`+FrontEndPlaylistData=(PlaylistName=Playlist_Playground,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,CategoryIndex=${build==='10.40'?1:0}${build==='10.40'?',bDisplayAsLimitedTime=true':''},DisplayPriority=4))
+`+(['8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.40','14.60','15.10','16.00','17.50','18.40'].includes(build)?`+FrontEndPlaylistData=(PlaylistName=Playlist_ShowdownAlt_Solo,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,CategoryIndex=0,DisplayPriority=3))
+`:'')+(['5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.40','14.60','15.10','16.00','17.50','18.40'].includes(build)?`+FrontEndPlaylistData=(PlaylistName=Playlist_Playground,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,CategoryIndex=${build==='10.40'?1:0}${build==='10.40'?',bDisplayAsLimitedTime=true':''},DisplayPriority=4))
 `:'')+(build==='10.40'?`+FrontEndPlaylistData=(PlaylistName=Playlist_SolidGold_Solo,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,bDisplayAsNew=false,CategoryIndex=1,bDisplayAsLimitedTime=true,DisplayPriority=5))
 +FrontEndPlaylistData=(PlaylistName=Playlist_50v50,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,bDisplayAsNew=false,CategoryIndex=1,bDisplayAsLimitedTime=true,DisplayPriority=6))
 +FrontEndPlaylistData=(PlaylistName=Playlist_Low_Solo,PlaylistAccess=(bEnabled=true,bIsDefaultPlaylist=false,bVisibleWhenDisabled=true,bDisplayAsNew=false,CategoryIndex=1,bDisplayAsLimitedTime=true,DisplayPriority=7))

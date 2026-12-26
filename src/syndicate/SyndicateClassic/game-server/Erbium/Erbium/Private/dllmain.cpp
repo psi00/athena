@@ -283,11 +283,15 @@ void Main()
     // Limited time modes (Season 10+; older builds resolve by name if the folder differs).
     else if (_wcsicmp(selectedPlaylist,L"solidgold")==0 || _wcsicmp(selectedPlaylist,L"Playlist_SolidGold_Solo")==0)
         FConfiguration::Playlist=L"/Game/Athena/Playlists/SolidGold/Playlist_SolidGold_Solo.Playlist_SolidGold_Solo";
+    else if (_wcsicmp(selectedPlaylist,L"solidgoldsquads")==0 || _wcsicmp(selectedPlaylist,L"Playlist_SolidGold_Squads")==0)
+        FConfiguration::Playlist=L"/Game/Athena/Playlists/SolidGold/Playlist_SolidGold_Squads.Playlist_SolidGold_Squads";
     else if (_wcsicmp(selectedPlaylist,L"oneshot")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Low_Solo")==0)
         FConfiguration::Playlist=L"/Game/Athena/Playlists/Low/Playlist_Low_Solo.Playlist_Low_Solo";
     // More 10.40 LTMs (assets verified present in the 10.40 paks 2026-12-25).
     else if (_wcsicmp(selectedPlaylist,L"unvaulted")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Unvaulted_Solo")==0)
         FConfiguration::Playlist=L"/Game/Athena/Playlists/Unvaulted/Playlist_Unvaulted_Solo.Playlist_Unvaulted_Solo";
+    else if (_wcsicmp(selectedPlaylist,L"unvaultedsquads")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Unvaulted_Squads")==0)
+        FConfiguration::Playlist=L"/Game/Athena/Playlists/Unvaulted/Playlist_Unvaulted_Squads.Playlist_Unvaulted_Squads";
     else if (_wcsicmp(selectedPlaylist,L"closequarters")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Close_Solo")==0)
         FConfiguration::Playlist=L"/Game/Athena/Playlists/Shotguns/Playlist_Close_Solo.Playlist_Close_Solo";
     else if (_wcsicmp(selectedPlaylist,L"floorislava")==0 || _wcsicmp(selectedPlaylist,L"Playlist_Respawn_20_Lava")==0)

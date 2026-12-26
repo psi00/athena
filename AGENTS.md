@@ -85,9 +85,10 @@ Runtime paths outside the repo (defaults in `Config`):
   Dialogs: `consoleDlg` (sheet), `newPlayerDlg`, `avatarDlg`, `deletePlayerDlg`.
 - **Play**: keyart stage, season chip (`Chapter 1 Season X (10.40)`, auto-width pill),
   title lines, Play/Stop button, Console button, profiles aside, status line.
-- **Library**: `SEASONS` catalog in `app.js` — C1 entries P (1.7.2) through X (10.40), each with
-  chapter, name, version, dates, tagline, title, desc, keyart, rebootfn download URL (note: Ch2
-  taglines/dates are a code comment; C2 has the chapter segmented stub only, no keyarts/data yet).
+- **Library**: `SEASONS` catalog in `app.js` — C1 entries P (1.7.2) through X (10.40) and C2
+  entries S1 (11.00) through S8 (18.40), each with chapter, name, version, dates, tagline, title,
+  desc, keyart (`assets/keyart-ch2sN.png`), rebootfn download URL. C2 descriptions/taglines come
+  from the Syndicate launcher's `SeasonCatalog.cs`; keyart is official Epic art (wikis).
   Canvas pill carousel: windowed to 5 visible pills, arrow scrolling, wraps around (render copies
   follow scroll position — fixed `repBase` bug), selecting persists `selected_build`.
   Detail actions: installed → **Select build** + Find build; not installed → Download + Find build.
@@ -491,9 +492,13 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - **Progression mode UI (`unlock all` / `progression`)** — segmented control exists in Profiles but
   is not wired to `/launcher/unlockall/{status,set}`; profile stats/sessions mock values remain in
   the Profile detail pane.
-- **Season catalog** — C1 complete; C2 taglines/dates only in comments (no keyarts/boards/data);
-  S2 has no rebootfn URL. Single C1 catalog; `5.40` mapped under C1S5 (it's the last S6 patch) —
-  fix when entries are added.
+- **Season catalog** — C1 and C2 complete (C2: 11.00, 12.50, 13.40, 14.40, 15.10, 16.00,
+  17.50, 18.40 with keyart + rebootfn URLs). C1 S2 has no rebootfn URL; `5.40` mapped under C1S5
+  (it's the last S6 patch) — fix when entries are added.
+- **Chapter 2 launching** — backend `syndicateBuild.js` recognizes C2 releases, `Matchmaker/playlists.cjs`
+  accepts 14.40/14.60, and C2 builds map to profile season 12 (progress/Battle Pass tables) in both
+  repo and live Runtime copies (runtime patched in place). Launcher match detection watches both
+  `Athena_Terrain` and `Apollo_Terrain`.
 - **In-app download manager** — deferred (§6.6).
 - **Library/Profiles/Stats rail shaky spots** — none known after fixes; stats pane handles
   backend-down with dashes.

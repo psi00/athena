@@ -382,7 +382,7 @@ function mainSeasonForVersion(v) {
   return Number.isFinite(m) && m > 0 ? m : 4;
 }
 function statsSeasonParam() {
-  const s = SEASONS.find((x) => x.id === libSeasonId);
+  const s = libSeasons().find((x) => x.id === libSeasonId);
   return mainSeasonForVersion((s && s.version) || (state.cfg && state.cfg.selected_build));
 }
 const fmtN = (n) => Number(n || 0).toLocaleString("en-US");
@@ -549,7 +549,6 @@ el("portsInput").addEventListener("change", (e) => {
 el("autoRunBind").addEventListener("change", (e) => { saveCfg({ auto_run_bind: e.target.value }); });
 
 /* ---------- library pane ---------- */
-/* Ch2 taglines for future entries: S1 "Drop Into A New World", S2 "Top Secret", S3 "Splashdown!", S4 "Nexus War", S5 "Zero Point", S6 "Primal", S7 "Invasion", S8 "Cubed". Ch2 durations: S1 Oct 15 2019 – Feb 19 2020, S2 Feb 20 – Jun 16 2020, S3 Jun 17 – Aug 26 2020, S4 Aug 27 – Dec 1 2020, S5 Dec 2 2020 – Mar 15 2021, S6 Mar 16 – Jun 7 2021, S7 Jun 8 – Sep 12 2021, S8 Sep 13 – Dec 4 2021. */
 const SEASONS = [
   { id: "P", chapter: 1, name: "Pre Season", version: "1.7.2", dates: "Sep 12, 2017 – Oct 25, 2017", tagline: "The Early Days", title: ["THE EARLY", "DAYS"], desc: "The Battle Royale beta. One island, basics only.", state: "none", keyart: "assets/keyart-ch1spre.png", url: "https://builds.rebootfn.org/windows-1.7.2.zip" },
   { id: "1", chapter: 1, name: "Season 1", version: "1.8.2", dates: "Oct 26, 2017 – Dec 13, 2017", tagline: "First Steps", title: ["FIRST", "STEPS"], desc: "One giant island, one hundred players. The storm circle is born.", state: "none", keyart: "assets/keyart-ch1s1.png", url: "https://builds.rebootfn.org/windows-1.8.2.rar" },
@@ -562,6 +561,14 @@ const SEASONS = [
   { id: "8", chapter: 1, name: "Season 8", version: "8.50", dates: "Feb 28 – May 8, 2019", tagline: "X Marks The Spot", title: ["X MARKS", "THE SPOT"], desc: "A volcano erupts. Jungle, slipstreams and buried treasure.", state: "none", keyart: "assets/keyart-ch1s8.png", url: "https://builds.rebootfn.org/windows-8.50.zip" },
   { id: "9", chapter: 1, name: "Season 9", version: "9.40", dates: "May 9 – Jul 31, 2019", tagline: "The Future Is Yours", title: ["THE FUTURE", "IS YOURS"], desc: "Slipstream network, Neo Tilted and a volcanic future.", state: "none", keyart: "assets/keyart-ch1s9.png", url: "https://builds.rebootfn.org/windows-9.40.zip" },
   { id: "X", chapter: 1, name: "Season X", version: "10.40", dates: "Aug 1 – Oct 13, 2019", tagline: "Out Of Time", title: ["OUT OF", "TIME"], desc: "The original island's final season. Rift zones rewrite familiar places as time collapses.", state: "installed", keyart: "assets/keyart-ch1s10.png", url: "https://builds.rebootfn.org/windows-10.40.rar" },
+  { id: "1", chapter: 2, name: "Season 1", version: "11.00", dates: "Oct 15, 2019 – Feb 19, 2020", tagline: "Drop Into A New World", title: ["DROP INTO A", "NEW WORLD"], desc: "A brand-new island, a new cast and a fresh start for Chapter 2.", state: "none", keyart: "assets/keyart-ch2s1.png", url: "https://builds.rebootfn.org/windows-11.00.zip" },
+  { id: "2", chapter: 2, name: "Season 2", version: "12.50", dates: "Feb 20 – Jun 16, 2020", tagline: "Top Secret", title: ["TOP", "SECRET"], desc: "New agents, new locations and a mystery beneath the island.", state: "none", keyart: "assets/keyart-ch2s2.png", url: "https://builds.rebootfn.org/windows-12.50.zip" },
+  { id: "3", chapter: 2, name: "Season 3", version: "13.40", dates: "Jun 17 – Aug 26, 2020", tagline: "Splashdown!", title: ["SPLASH", "DOWN!"], desc: "The island floods and the fight moves onto the water.", state: "none", keyart: "assets/keyart-ch2s3.png", url: "https://builds.rebootfn.org/windows-13.40.zip" },
+  { id: "4", chapter: 2, name: "Season 4", version: "14.40", dates: "Aug 27 – Dec 1, 2020", tagline: "Nexus War", title: ["NEXUS", "WAR"], desc: "Four factions clash as the Nexus comes apart.", state: "none", keyart: "assets/keyart-ch2s4.png", url: "https://builds.rebootfn.org/windows-14.40.rar" },
+  { id: "5", chapter: 2, name: "Season 5", version: "15.10", dates: "Dec 2, 2020 – Mar 15, 2021", tagline: "Zero Point", title: ["ZERO", "POINT"], desc: "The Zero Point awakens and reality begins to bend.", state: "none", keyart: "assets/keyart-ch2s5.png", url: "https://builds.rebootfn.org/windows-15.10.zip" },
+  { id: "6", chapter: 2, name: "Season 6", version: "16.00", dates: "Mar 16 – Jun 7, 2021", tagline: "Primal", title: ["PRIMAL", ""], desc: "The island turns wild as primal creatures take over.", state: "none", keyart: "assets/keyart-ch2s6.png", url: "https://builds.rebootfn.org/windows-16.00.zip" },
+  { id: "7", chapter: 2, name: "Season 7", version: "17.50", dates: "Jun 8 – Sep 12, 2021", tagline: "Invasion", title: ["INVASION", ""], desc: "An alien fleet arrives and the island becomes a war zone.", state: "none", keyart: "assets/keyart-ch2s7.png", url: "https://builds.rebootfn.org/windows-17.50.zip" },
+  { id: "8", chapter: 2, name: "Season 8", version: "18.40", dates: "Sep 13 – Dec 4, 2021", tagline: "Cubed", title: ["CUBED", ""], desc: "The final season of Chapter 2. The island faces its last stand.", state: "none", keyart: "assets/keyart-ch2s8.png", url: "https://builds.rebootfn.org/windows-18.40.zip" },
 ];
 let libChapter = 1;
 let libSeasonId = "X";
@@ -905,7 +912,7 @@ function selectBuild(s) {
   saveCfg({ selected_build: installedVersionFor(s) || s.version });
 }
 el("libPlay").addEventListener("click", () => {
-  const s = SEASONS.find((x) => x.id === libSeasonId);
+  const s = libSeasons().find((x) => x.id === libSeasonId);
   if (!s) return;
   if (seasonState(s) === "installed") selectBuild(s);
   else if (s.url) { log(`opening download link for ${s.name} (${s.version})`); invoke("open_url", { url: s.url }).catch((e) => log("download link error: " + String(e))); }
@@ -1323,11 +1330,17 @@ async function init() {
   }
   applySettingsUI();
   await refreshBuilds();
-  renderLibrary();
   const sel = (state.cfg && SEASONS.find((x) => x.version === state.cfg.selected_build))
     || (state.cfg && SEASONS.find((x) => seasonIndexOfVersion(state.cfg.selected_build) === seasonGlobalIndex(x)))
     || SEASONS.find((x) => installedVersionFor(x))
     || SEASONS.find((x) => x.id === "X");
+  if (sel) {
+    libChapter = sel.chapter;
+    libSeasonId = sel.id;
+    document.querySelectorAll(".seg-chapter .seg-btn").forEach((b) =>
+      b.classList.toggle("active", Number(b.dataset.chapter) === libChapter));
+  }
+  renderLibrary();
   if (sel) applySeasonToMain(sel);
   await loadPlayers();
   await pollStatus();

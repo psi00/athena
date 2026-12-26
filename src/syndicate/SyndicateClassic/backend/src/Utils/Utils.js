@@ -719,7 +719,7 @@ export default class Utils {
     try {
       const legacy=isSeasonTwoBuild(clientBuild(userAgent));
       // Season 3 uses the verified early-client pool; later assets leave blank shop tiles.
-      const config = ['1.8.2','1.7.2'].includes(clientBuild(userAgent))?season1Rotation(clientBuild(userAgent)):(legacy || clientBuild(userAgent)==='3.5.1')?rotatingShop2(new Date(),clientBuild(userAgent)==='3.5.1'?3:2):rotatingShop(new Date(),({'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12})[clientBuild(userAgent)]||4);
+      const config = ['1.8.2','1.7.2'].includes(clientBuild(userAgent))?season1Rotation(clientBuild(userAgent)):(legacy || clientBuild(userAgent)==='3.5.1')?rotatingShop2(new Date(),clientBuild(userAgent)==='3.5.1'?3:2):rotatingShop(new Date(),({'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12,'13.40':12,'14.40':12,'14.60':12,'15.10':12,'16.00':12,'17.50':12,'18.40':12})[clientBuild(userAgent)]||4);
 
       if (Array.isArray(config.storefronts)) {
         return config;

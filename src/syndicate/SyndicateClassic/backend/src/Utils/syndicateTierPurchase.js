@@ -8,7 +8,7 @@ export const tierOfferId=passes[4].tierOfferId;
 export const season5TierOfferId=passes[5].tierOfferId;
 export const tierOfferIds=Object.freeze(Object.fromEntries(Object.entries(passes).map(([n,p])=>[n,p.tierOfferId])));
 // Client build -> its Battle Pass season (builds without a detected release default to Season 4).
-export function tierSeason(build){return ({'3.5.1':3,'4.5':4,'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12})[build]||4;}
+export function tierSeason(build){return ({'3.5.1':3,'4.5':4,'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12,'13.40':12,'14.40':12,'14.60':12,'15.10':12,'16.00':12,'17.50':12,'18.40':12})[build]||4;}
 export function tierCatalog(season=4){
  const selected=passes[season]||passes[4],n=passes[season]?season:4;
  return {name:`BRSeason${n}`,catalogEntries:[{

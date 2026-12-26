@@ -112,7 +112,7 @@ app.use('/fortnite/api/game/v2/profile/:accountId',verifyToken,async(req,res,nex
    }
   }
   const build=clientBuild(req.headers['user-agent']);
-  const later={'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12};
+  const later={'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12,'13.40':12,'14.40':12,'14.60':12,'15.10':12,'16.00':12,'17.50':12,'18.40':12};
   // Legacy builds (Season 1 = 1.7.2/1.8.2, Season 2 = 1.11): dump what the account holds, to diagnose missing
   // skins and "have V-Bucks but the shop says 0". Runs here, before the season block, which 1.8.2 never enters.
   if(build==='1.8.2'||build==='1.7.2'||isSeasonTwoBuild(build))try{
@@ -185,7 +185,7 @@ global.codes = [""];
 // Daily challenge reroll (the circular arrow on a daily challenge): one a day, for seasons whose
 // daily challenges come from the build's export (Season 4 keeps its own).
 app.post('/fortnite/api/game/v2/profile/*/client/FortRerollDailyQuest',verifyToken,async(req,res,next)=>{
- const later={'1.11':2,'3.5.1':3,'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12};
+ const later={'1.11':2,'3.5.1':3,'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12,'13.40':12,'14.40':12,'14.60':12,'15.10':12,'16.00':12,'17.50':12,'18.40':12};
  const season=later[clientBuild(req.headers['user-agent'])];
  if(!season||req.query.profileId!=='athena')return next();
  try{

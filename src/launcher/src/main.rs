@@ -1411,7 +1411,7 @@ fn watch_session(
                     let _ = f.read_to_end(&mut buf);
                     pos = len;
                     let chunk = String::from_utf8_lossy(&buf);
-                    if chunk.contains("/Game/Athena/Maps/Athena_Terrain") {
+                    if chunk.contains("/Game/Athena/Maps/Athena_Terrain") || chunk.contains("Apollo_Terrain") {
                         entered_match = true;
                     }
                     if in_match && chunk.contains("Browse: /Game/Maps/Frontend?closed") {
