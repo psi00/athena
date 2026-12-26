@@ -7606,7 +7606,11 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
             auto F=Type->GetOffset(Name);if(F!=uint32(-1) && F+4<=Size)memcpy((uint8*)Set+Off+F,&Value,4);
         }
         // Notify health observers without resetting MaxHealth (ForceBuildingHealth does both).
-        if(auto Rep=Set->GetFunction("OnRep_Health"))Set->ProcessEvent(Rep,nullptr);
+        if(auto Rep=Set->GetFunction("OnRep_Health")){
+            auto Size=Rep->GetParamsNamed().Size;
+            if(Size==0)Set->ProcessEvent(Rep,nullptr);
+            else {std::vector<uint8> Params(Size,0);Set->ProcessEvent(Rep,Params.data());}
+        }
         Wall->ForceNetUpdate();return fabs(Wall->GetHealth()-Value)<.1f;
     }
 
