@@ -30,6 +30,7 @@ uint64 FindRemoveInventoryStateValue();
 uint64 FindSetInventoryStateValue();
 uint64 FindOnRep_ZiplineState();
 uint64 FindGiveAbilityAndActivateOnce();
+uint64 FindLevelVisibilityValidate();
 uint64 FindGameSessionPatch();
 uint64 FindRemoveFromAlivePlayers();
 uint64 FindStartAircraftPhase();

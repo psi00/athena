@@ -1156,6 +1156,22 @@ uint64_t FindKickPlayer()
 
         return fr;
     }
+    else if (VersionInfo.FortniteVersion >= 13.00 && VersionInfo.FortniteVersion <= 15.50)
+    {
+        // 13.40-15.50: the 7.x-12.50 prologue pattern matches an unrelated function. Find the real
+        // KickPlayer function through its own log text instead.
+        auto sRef = Memcury::Scanner::FindStringRef(L"KickPlayer %s Reason %s", false).Get();
+        if (!sRef) sRef = Memcury::Scanner::FindStringRef(L"Failed to kick player").Get();
+        if (sRef)
+            for (int i = 0; i < 0x800; i++)
+            {
+                if (*(uint8_t*)(sRef - i) == 0x48 && *(uint8_t*)(sRef - i + 1) == 0x8B && *(uint8_t*)(sRef - i + 2) == 0xC4)
+                    return sRef - i;
+                if (*(uint8_t*)(sRef - i) == 0x48 && *(uint8_t*)(sRef - i + 1) == 0x89 && *(uint8_t*)(sRef - i + 2) == 0x5C)
+                    return sRef - i;
+            }
+        return 0;
+    }
     else if (VersionInfo.FortniteVersion >= 7.00 && VersionInfo.FortniteVersion <= 15.50)
     {
         return Memcury::Scanner::FindPattern("48 89 5C 24 08 48 89 74 24 10 57 48 83 EC ? 49 8B F0 48 8B DA 48 85 D2").Get();
@@ -1461,6 +1477,20 @@ uint64_t FindClearAbility()
     }
 
     return ClearAbility;
+}
+
+uint64 FindLevelVisibilityValidate()
+{
+    auto sRef = Memcury::Scanner::FindStringRef(L"ServerUpdateLevelVisibility() Invalid package name: %s (%s)", false).Get();
+    if (!sRef) return 0;
+    for (int i = 1; i < 0x400; i++)
+    {
+        auto p = (uint8_t*)(sRef - i);
+        if ((p[0] == 0x40 && p[1] == 0x57) || (p[0] == 0x40 && p[1] == 0x55) ||
+            (p[0] == 0x48 && p[1] == 0x89 && p[2] == 0x5C) || (p[0] == 0x48 && p[1] == 0x8B && p[2] == 0xC4))
+            return (uint64_t)p;
+    }
+    return 0;
 }
 
 uint64 FindGameSessionPatch()

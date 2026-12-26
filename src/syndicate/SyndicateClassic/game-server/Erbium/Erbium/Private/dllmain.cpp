@@ -487,6 +487,15 @@ void Main()
     if (GameSessionPatch)
         Utils::Patch<uint8_t>(GameSessionPatch, 0x85);
 
+    auto LevelVisibilityValidate = FindLevelVisibilityValidate();
+    if (LevelVisibilityValidate)
+    {
+        Utils::Patch<uint8_t>(LevelVisibilityValidate, 0xB0);
+        Utils::Patch<uint8_t>(LevelVisibilityValidate + 1, 0x01);
+        Utils::Patch<uint8_t>(LevelVisibilityValidate + 2, 0xC3);
+        printf("[Syndicate] ServerUpdateLevelVisibility validate bypass at %p\n", (void*)LevelVisibilityValidate);
+    }
+
     MH_Initialize();
 
     for (auto& HookFunc : _HookFuncs)
