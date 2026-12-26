@@ -15,6 +15,7 @@ const mockCfg = {
   bots_min: 99,
   bots_max: 99,
   edit_on_release: true,
+  auto_update: true,
 };
 const mockPlayers = ["ginger", "tswontwork69420"];
 const mock = {
@@ -55,6 +56,8 @@ const mock = {
   },
   pick_build_dir: async () => "C:\\Users\\James\\Games\\Fortnite-10.40",
   validate_build: async () => "10.40",
+  update_check: async () => ({ available: false }),
+  update_install: async () => true,
 };
 const invoke = TAURI ? TAURI.core.invoke : async (name, args) => mock[name] && mock[name](args || {});
 const listen = TAURI ? TAURI.event.listen : async () => {};
@@ -473,6 +476,25 @@ function applyExtrasToSelected() {
     free_shop: !!cfg.free_shop,
   }).catch((e) => log("extras error: " + String(e)));
 }
+let updateInfo = null;
+let updateDismissed = false;
+function hideUpdateToast() {
+  const toast = el("updateToast");
+  if (toast) toast.hidden = true;
+}
+async function checkForUpdate() {
+  if (!state.cfg || state.cfg.auto_update === false) return;
+  try {
+    const info = await invoke("update_check");
+    if (info && info.available && state.cfg && state.cfg.auto_update !== false) {
+      updateInfo = info;
+      if (!updateDismissed) el("updateToast").hidden = false;
+      log(`update available: build ${info.build}`);
+    }
+  } catch (e) {
+    log("update check failed: " + String(e));
+  }
+}
 function applySettingsUI() {
   const cfg = state.cfg || {};
   document.querySelectorAll("#diffGrid button").forEach((b) =>
@@ -484,6 +506,16 @@ function applySettingsUI() {
   });
   bindSwitch(el("shopToggle"), () => !!(state.cfg && state.cfg.free_shop), (v) => {
     saveCfg({ free_shop: v }).then(applyExtrasToSelected);
+  });
+  bindSwitch(el("autoUpdateToggle"), () => !(state.cfg && state.cfg.auto_update === false), (v) => {
+    saveCfg({ auto_update: v }).then(() => {
+      if (!v) {
+        updateDismissed = false;
+        hideUpdateToast();
+      } else {
+        checkForUpdate();
+      }
+    });
   });
   document.querySelectorAll("[data-mod]").forEach((sw) => {
     const key = MOD_CFG[sw.dataset.mod];
@@ -515,6 +547,25 @@ el("botsInput").addEventListener("change", (e) => {
   const v = Math.max(0, Math.min(200, Number(e.target.value) || 0));
   e.target.value = v;
   saveCfg({ bots_min: v, bots_max: v });
+});
+el("updateDismiss").addEventListener("click", () => {
+  updateDismissed = true;
+  hideUpdateToast();
+});
+el("updateInstall").addEventListener("click", async () => {
+  if (!updateInfo) return;
+  const btn = el("updateInstall");
+  btn.disabled = true;
+  btn.textContent = "Installing…";
+  try {
+    await invoke("update_install", { build: updateInfo.build });
+    log(`installing update build ${updateInfo.build}`);
+    if (appWindow) await Promise.resolve(appWindow.close());
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = "Install";
+    log("update install failed: " + String(e));
+  }
 });
 el("saveNamesBtn").addEventListener("click", async () => {
   const names = el("botNames").value
@@ -1345,6 +1396,7 @@ async function init() {
   await loadPlayers();
   await pollStatus();
   setInterval(pollStatus, 3000);
+  checkForUpdate();
 }
 
 init();

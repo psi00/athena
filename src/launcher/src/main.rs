@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
+use sha2::{Digest, Sha256};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREATE_SUSPENDED: u32 = 0x0000_0004;
@@ -51,6 +52,7 @@ struct Config {
     selected_playlist: String,
     build_paths: std::collections::HashMap<String, String>,
     cached_players: Vec<String>,
+    auto_update: bool,
 }
 
 fn runtime_candidate_dirs() -> Vec<PathBuf> {
@@ -212,6 +214,7 @@ impl Default for Config {
             selected_playlist: String::new(),
             build_paths: std::collections::HashMap::new(),
             cached_players: Vec::new(),
+            auto_update: true,
         }
     }
 }
@@ -267,6 +270,151 @@ fn save_config(cfg: &Config) -> Result<(), String> {
     }
     fs::write(&path, serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
+}
+
+fn local_build_number() -> u32 {
+    env!("ATHENA_BUILD_NUMBER").trim().parse().unwrap_or(0)
+}
+
+fn tag_build_number(tag: &str) -> Option<u32> {
+    let tail: String = tag.chars().rev().take_while(|c| c.is_ascii_digit()).collect();
+    if tail.is_empty() { return None; }
+    let digits: String = tail.chars().rev().collect();
+    digits.parse().ok()
+}
+
+fn updates_dir() -> PathBuf {
+    config_path()
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("updates")
+}
+
+fn staged_update_path(build: u32) -> PathBuf {
+    updates_dir().join(format!("Athena-{build}.exe"))
+}
+
+fn github_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(300))
+        .user_agent("AthenaLauncher")
+        .build()
+        .map_err(|e| format!("update check: {e}"))
+}
+
+fn latest_prerelease(client: &reqwest::blocking::Client) -> Result<Option<(u32, Value)>, String> {
+    let res = client
+        .get("https://api.github.com/repos/psi00/athena/releases?per_page=20")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .map_err(|e| format!("update check: {e}"))?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(format!("update check: GitHub returned HTTP {}", status.as_u16()));
+    }
+    let releases: Value = res.json().map_err(|e| format!("update check: {e}"))?;
+    let arr = releases.as_array().ok_or("update check: unexpected response")?;
+    let mut best: Option<(u32, Value)> = None;
+    for rel in arr {
+        if rel.get("draft").and_then(Value::as_bool).unwrap_or(false) { continue; }
+        if !rel.get("prerelease").and_then(Value::as_bool).unwrap_or(false) { continue; }
+        let tag = rel.get("tag_name").and_then(Value::as_str).unwrap_or("");
+        let Some(build) = tag_build_number(tag) else { continue; };
+        if best.as_ref().map(|(b, _)| build > *b).unwrap_or(true) {
+            best = Some((build, rel.clone()));
+        }
+    }
+    Ok(best)
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 15) as usize] as char);
+    }
+    out
+}
+
+fn file_sha256(path: &Path) -> Result<String, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 { break; }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Ok(hex_bytes(digest.as_ref()))
+}
+
+fn download_release_asset(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    build: u32,
+    expected_size: u64,
+    expected_hash: Option<&str>,
+) -> Result<PathBuf, String> {
+    let dir = updates_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("update download: {e}"))?;
+    let final_path = staged_update_path(build);
+    if let Ok(meta) = fs::metadata(&final_path) {
+        let size_ok = meta.len() > 1_000_000 && (expected_size == 0 || meta.len() == expected_size);
+        let hash_ok = match expected_hash {
+            Some(expected) => file_sha256(&final_path).map(|h| h.eq_ignore_ascii_case(expected)).unwrap_or(false),
+            None => true,
+        };
+        if size_ok && hash_ok {
+            return Ok(final_path);
+        }
+    }
+    let tmp = dir.join(format!("Athena-{build}.exe.part"));
+    let mut res = client.get(url).send().map_err(|e| format!("update download: {e}"))?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(format!("update download: GitHub returned HTTP {}", status.as_u16()));
+    }
+    let mut file = std::fs::File::create(&tmp).map_err(|e| format!("update download: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut total: u64 = 0;
+    loop {
+        let n = res.read(&mut buf).map_err(|e| format!("update download: {e}"))?;
+        if n == 0 { break; }
+        file.write_all(&buf[..n]).map_err(|e| format!("update download: {e}"))?;
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    drop(file);
+    if total < 1_000_000 {
+        let _ = fs::remove_file(&tmp);
+        return Err("update download: file was too small".into());
+    }
+    if expected_size > 0 && total != expected_size {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("update download: expected {expected_size} bytes, got {total}"));
+    }
+    let digest = hasher.finalize();
+    let hash = hex_bytes(digest.as_ref());
+    if let Some(expected) = expected_hash {
+        if !hash.eq_ignore_ascii_case(expected) {
+            let _ = fs::remove_file(&tmp);
+            return Err("update download: checksum mismatch".into());
+        }
+    }
+    let mut f = std::fs::File::open(&tmp).map_err(|e| e.to_string())?;
+    let mut head = [0u8; 2];
+    f.read_exact(&mut head).map_err(|e| e.to_string())?;
+    drop(f);
+    if &head != b"MZ" {
+        let _ = fs::remove_file(&tmp);
+        return Err("update download: not a Windows executable".into());
+    }
+    fs::rename(&tmp, &final_path).map_err(|e| format!("update download: {e}"))?;
+    Ok(final_path)
 }
 
 fn log_line(app: &AppHandle, msg: impl Into<String>) {
@@ -2760,6 +2908,87 @@ fn status(app: AppHandle) -> Value {
     })
 }
 
+#[tauri::command]
+async fn update_check() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+        let local = local_build_number();
+        let client = github_client()?;
+        let Some((build, rel)) = latest_prerelease(&client)? else {
+            return Ok(json!({ "available": false, "local_build": local }));
+        };
+        if build <= local {
+            return Ok(json!({ "available": false, "build": build, "local_build": local }));
+        }
+        let tag = rel.get("tag_name").and_then(Value::as_str).unwrap_or("").to_string();
+        let assets = rel.get("assets").and_then(Value::as_array).cloned().unwrap_or_default();
+        let asset = assets
+            .iter()
+            .find(|a| a.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case("Athena.exe")).unwrap_or(false))
+            .ok_or("update check: release has no Athena.exe")?;
+        let url = asset.get("browser_download_url").and_then(Value::as_str).ok_or("update check: missing download URL")?;
+        let size = asset.get("size").and_then(Value::as_u64).unwrap_or(0);
+        let mut expected_hash = asset
+            .get("digest")
+            .and_then(Value::as_str)
+            .and_then(|d| d.strip_prefix("sha256:").or_else(|| d.strip_prefix("SHA256:")))
+            .map(|s| s.to_lowercase());
+        if expected_hash.is_none() {
+            if let Some(sha) = assets.iter().find(|a| {
+                a.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case("Athena.exe.sha256")).unwrap_or(false)
+            }) {
+                if let Some(sha_url) = sha.get("browser_download_url").and_then(Value::as_str) {
+                    let text = client
+                        .get(sha_url)
+                        .send()
+                        .and_then(|r| r.error_for_status())
+                        .and_then(|r| r.text())
+                        .map_err(|e| format!("update checksum: {e}"))?;
+                    if let Some(tok) = text.split_whitespace().next() {
+                        let h = tok.to_lowercase();
+                        if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+                            expected_hash = Some(h);
+                        }
+                    }
+                }
+            }
+        }
+        download_release_asset(&client, url, build, size, expected_hash.as_deref())?;
+        Ok(json!({ "available": true, "build": build, "tag": tag, "local_build": local }))
+    })
+    .await
+    .map_err(|e| format!("task failed: {e}"))?
+}
+
+#[tauri::command]
+fn update_install(app: AppHandle, build: u32) -> Result<(), String> {
+    let staged = staged_update_path(build);
+    if !staged.is_file() {
+        return Err("update is not downloaded yet".into());
+    }
+    let exe_raw = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe_raw.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let exe_path = PathBuf::from(&exe);
+    let exe_dir = exe_path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let pid = std::process::id();
+    let script = updates_dir().join(format!("apply-{pid}.cmd"));
+    let content = format!(
+        "@echo off\r\nsetlocal\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\nif not errorlevel 1 (\r\n  ping -n 1 127.0.0.1 >nul\r\n  goto wait\r\n)\r\nmove /Y \"{}\" \"{}\" >nul\r\nif errorlevel 1 (\r\n  copy /Y \"{}\" \"{}\" >nul\r\n  del /Q \"{}\" >nul 2>nul\r\n)\r\ncd /d \"{}\"\r\nstart \"\" \"{}\"\r\ndel \"%~f0\" >nul 2>nul\r\n",
+        staged.display(), exe, staged.display(), exe, staged.display(), exe_dir.display(), exe
+    );
+    fs::write(&script, content).map_err(|e| format!("update install: {e}"))?;
+    Command::new("cmd")
+        .arg("/C")
+        .arg(&script)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("update install: {e}"))?;
+    log_line(&app, format!("update: installing build {build}, restarting"));
+    Ok(())
+}
+
 fn main() {
     // Single instance: if another launcher holds the port, exit quietly.
     let Some(instance) = acquire_instance() else { return };
@@ -2839,6 +3068,8 @@ fn main() {
             unlockall_set,
             extras_set,
             player_stats,
+            update_check,
+            update_install,
             launch,
             stop_all,
             status

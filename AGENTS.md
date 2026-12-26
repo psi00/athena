@@ -141,7 +141,7 @@ Runtime paths outside the repo (defaults in `Config`):
   `node_exe`, `users_dir`, `logs_dir`, `mongo_port` (27028), `backend_port` (3551),
   `matchmaker_port` (6969), `xmpp_port` (70), `difficulty` ("mixed"), `bots_min`/`bots_max` (99),
   `edit_on_release` (true), `dlls_dir`, `builds_dir` (`C:\Users\James\Games`),
-  `selected_build` ("10.40"), `build_paths` (`HashMap<version, path>`).
+  `selected_build` ("10.40"), `build_paths` (`HashMap<version, path>`), `auto_update` (true).
 - `builds` scans `builds_dir/Fortnite-*`, `build_paths` keys, and the `Fortnite-*` segment in
   `game_dir`. `resolve_build_root` checks `build_paths`, then `builds_dir/Fortnite-<version>`
   (recursive find), then `game_dir`. `main_season_for_version()`: 1.7.x → "0" (pre-season), else
@@ -539,7 +539,8 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
 ## 10. Key constraints (do not violate)
 
 - Keep all `/launcher/*` HTTP in Rust, never the webview (Origin header → 403).
-- **No network at runtime**: Athena should not hit external services. Stats stored locally;
+- **No network at runtime**: Athena should not hit external services, except the opt-in GitHub
+  prerelease update check (`psi00/athena`, when `auto_update` is on). Stats stored locally;
   fortnite.gg / Fortnite Tracker are design references only. No Discord auth. (rebootfn download
   links only via user-clicked `open_url`.)
 - **Personal use only, no distribution**.

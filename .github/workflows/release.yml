@@ -33,18 +33,24 @@ jobs:
 
       - name: Build launcher
         working-directory: src/launcher
+        env:
+          ATHENA_BUILD_NUMBER: ${{ github.run_number }}
         run: cargo build --release --locked
 
       - name: Collect release artifact
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item src/launcher/target/release/athena.exe dist/Athena.exe
+          $hash = (Get-FileHash dist/Athena.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Athena.exe" | Set-Content -Encoding ascii dist/Athena.exe.sha256
 
       - name: Publish prerelease
         uses: softprops/action-gh-release@v2
         with:
           tag_name: prerelease-${{ github.run_number }}
-          name: Athena prerelease #${{ github.run_number }}
+          name: "Athena prerelease #${{ github.run_number }}"
           prerelease: true
           generate_release_notes: true
-          files: dist/Athena.exe
+          files: |
+            dist/Athena.exe
+            dist/Athena.exe.sha256

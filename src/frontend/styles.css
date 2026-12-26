@@ -957,6 +957,99 @@ textarea#botNames:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .bind-wrap { display: flex; align-items: center; gap: 20px; }
 .bind-wrap select { width: 220px; height: 28px; padding: 0 12px; }
 
+/* ---------- launcher settings cards ---------- */
+.settings-panel:has(.settings-page.active[data-page="launcher"]) { padding: 0; background: transparent; box-shadow: none; overflow: visible; }
+.settings-page.active[data-page="launcher"] { display: flex; flex-direction: column; gap: 16px; }
+.launcher-card { padding: 16px 20px; border-radius: 16px; background: rgba(11, 14, 26, .8); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.launcher-card h3 { margin-bottom: 12px; }
+
+/* ---------- update notification ---------- */
+.update-toast {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 6;
+  width: 420px;
+  height: 78px;
+  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: center;
+  border-radius: 18px;
+  background: rgba(11, 14, 26, .92);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 12px 32px rgba(0, 0, 0, .35);
+}
+.update-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.update-icon svg { width: 18px; height: 20px; }
+.update-copy {
+  flex: 1;
+  min-width: 0;
+  margin-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.update-copy strong { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .95); }
+.update-copy span { font-size: 12px; font-weight: 400; color: rgba(255, 255, 255, .55); }
+.update-install {
+  width: 92px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .98);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.update-install:hover:not(:disabled) { background: var(--accent); }
+.update-install:disabled { opacity: .6; cursor: default; }
+.update-install:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.update-dismiss {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: rgba(255, 255, 255, .08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
+  transition: background .15s ease;
+}
+.update-dismiss:hover { background: rgba(255, 255, 255, .14); }
+.update-dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.update-dismiss-icon { position: relative; width: 10px; height: 10px; display: block; opacity: .55; }
+.update-dismiss-icon::before, .update-dismiss-icon::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(50% - .75px);
+  width: 10px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: #fff;
+}
+.update-dismiss-icon::before { transform: rotate(45deg); }
+.update-dismiss-icon::after { transform: rotate(-45deg); }
+
 /* ---------- season theming / avatars ---------- */
 .keyart-fade { opacity: 0; transition: opacity .65s ease; }
 .keyart-fade.show { opacity: 1; }

@@ -102,6 +102,22 @@
     </button>
 
     <aside class="profiles" id="profiles" aria-label="Profiles"></aside>
+
+    <div class="update-toast" id="updateToast" role="status" aria-live="polite" hidden>
+      <span class="update-icon" aria-hidden="true">
+        <svg viewBox="0 0 18 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 16V4M4 9l5-5 5 5"></path>
+        </svg>
+      </span>
+      <div class="update-copy">
+        <strong>Update available</strong>
+        <span>An update for Athena is ready</span>
+      </div>
+      <button type="button" class="update-install" id="updateInstall">Install</button>
+      <button type="button" class="update-dismiss" id="updateDismiss" aria-label="Dismiss update">
+        <span class="update-dismiss-icon" aria-hidden="true"></span>
+      </button>
+    </div>
     </section>
 
     <section class="pane" data-pane="library">
@@ -230,10 +246,19 @@
           <div class="right-align"><button type="button" class="btn-p btn-save-names" id="saveNamesBtn">Save names</button></div>
         </div>
         <div class="settings-page" data-page="launcher">
-          <h3>Extras</h3>
-          <div class="toggle-row"><span>V-Bucks overload</span><button type="button" class="switch" id="vbuckToggle" role="switch" aria-checked="false"><span></span></button></div>
-          <hr class="row-sep">
-          <div class="toggle-row"><span>Free Shop</span><button type="button" class="switch" id="shopToggle" role="switch" aria-checked="false"><span></span></button></div>
+          <div class="launcher-card">
+            <h3>Extras</h3>
+            <div class="toggle-row"><span>V-Bucks overload</span><button type="button" class="switch" id="vbuckToggle" role="switch" aria-checked="false"><span></span></button></div>
+            <hr class="row-sep">
+            <div class="toggle-row"><span>Free Shop</span><button type="button" class="switch" id="shopToggle" role="switch" aria-checked="false"><span></span></button></div>
+          </div>
+          <div class="launcher-card">
+            <h3>Updates</h3>
+            <div class="toggle-row">
+              <div><span>Automatic updates</span><p class="grp-desc">Check for a newer launcher on startup and tell you when it is ready to install.</p></div>
+              <button type="button" class="switch" id="autoUpdateToggle" role="switch" aria-checked="true"><span></span></button>
+            </div>
+          </div>
         </div>
         <div class="settings-page" data-page="advanced">
           <h3>Paths &amp; ports</h3>
