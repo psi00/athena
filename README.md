@@ -8,7 +8,7 @@ A desktop launcher built in Tauri for playing original versions of Fortnite: Bat
 
 ## Features
 
-- Supports all Chapter 1 builds
+- Supports all Chapter 1 builds (Chapter 2 builds in progress)
 - Quality of life features such as Edit on Release, Reset on Release
 - LTM support (in progress)
 - Custom user profiles
