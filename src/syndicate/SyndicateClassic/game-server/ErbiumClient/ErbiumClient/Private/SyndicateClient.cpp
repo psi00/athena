@@ -152,8 +152,12 @@ namespace {
     // Build mode is shared with SyndicatePadAssist.dll (controller turbo build) through a small named mapping (its
     // name stays as the prebuilt SyndicatePadAssist.dll opens it):
     // Local\TiltedClientState_<pid>: LONG 0 = 1 while a building piece is in hand and turbo build is on,
-    // LONG 1 = 1 while the edit tool is in hand and edit on release is on (controller edit on release).
+    // LONG 1 = 1 while the edit tool is in hand and edit on release is on (controller edit on release),
+    // LONG 2 = completed TurboScan pass counter (PadAssist waits for a fresh pass before its confirm tap).
     volatile LONG* SharedBuildMode = nullptr;
+    // Counts finished TurboScan passes, so edit on release and PadAssist can tell a fresh InEditTool reading
+    // from a stale one (the scan runs on the game thread; a hitch can leave InEditTool a few frames behind).
+    volatile LONG ScanSeq = 0;
     void PublishBuildMode(LONG Value, LONG Editing = 0) {
         if (!SharedBuildMode) {
             wchar_t Name[64]; swprintf_s(Name, L"Local\\TiltedClientState_%lu", GetCurrentProcessId());
@@ -162,6 +166,7 @@ namespace {
         }
         if (SharedBuildMode) { InterlockedExchange(SharedBuildMode, Value); InterlockedExchange(SharedBuildMode + 1, Editing); }
     }
+    void PublishScanGen() { if (SharedBuildMode) InterlockedExchange(SharedBuildMode + 2, ScanSeq); }
     // The local player's pawn (game thread), or null.
     UObject* LocalPawn() {
         auto World = UWorld::GetWorld();
@@ -180,7 +185,6 @@ namespace {
     volatile LONG EditOn = 0, InEditTool = 0; // edit on release (see EditTick); InEditTool = the edit tool is in hand
     volatile LONG ResetOn = 0; // reset on release: press the reset bind and the build resets to a full piece
     volatile LONG ResetKeyCode = VK_RBUTTON; // Fortnite's Reset Building Edit, default right mouse
-    volatile LONG PadResetPending = 0; // controller right-stick reset seen on the game thread
     struct GameFKey { FName KeyName; void* Details[2]; };
     // Level-triggered pad key state via IsInputKeyDown, with our own edge tracking in the caller.
     // WasInputKeyJustPressed never fires from this message-pump hook on 10.40 (its just-pressed
@@ -202,11 +206,8 @@ namespace {
         if (Down && HitLogs++ < 4) Log("padkey probe: IsInputKeyDown returned true");
         return Down;
     }
-    // Counts finished TurboScan passes, so edit on release can tell a fresh InEditTool reading from a stale one
-    // (the scan runs on the game thread; a hitch can leave InEditTool a few frames behind the real held item).
-    volatile LONG ScanSeq = 0;
     void TurboScan() {
-        if (!TurboOn && !EditOn && !ResetOn) { InBuildMode = 0; InEditTool = 0; PublishBuildMode(0); InterlockedIncrement(&ScanSeq); return; }
+        if (!TurboOn && !EditOn && !ResetOn) { InBuildMode = 0; InEditTool = 0; PublishBuildMode(0); InterlockedIncrement(&ScanSeq); PublishScanGen(); return; }
         bool Build = false, Edit = false;
         auto World = UWorld::GetWorld();
         auto Instance = World ? World->OwningGameInstance : nullptr;
@@ -240,16 +241,9 @@ namespace {
         Build = Build && TurboOn;
         InterlockedExchange(&InBuildMode, Build ? 1 : 0);
         InterlockedExchange(&InEditTool, Edit ? 1 : 0);
-        if (ResetOn && Edit && Instance && Instance->LocalPlayers.Num() > 0)
-        {
-            auto PC = Instance->LocalPlayers[0] ? (UObject*)Instance->LocalPlayers[0]->PlayerController : nullptr;
-            static bool PadResetWasDown = false;
-            const bool PadDown = PC ? PadKeyDownState(PC, L"Gamepad_RightThumbstick") : false;
-            if (PadDown && !PadResetWasDown) InterlockedExchange(&PadResetPending, 1);
-            PadResetWasDown = PadDown;
-        }
         PublishBuildMode(Build ? 1 : 0, Edit && (EditOn || ResetOn) ? 1 : 0);
         InterlockedIncrement(&ScanSeq);
+        PublishScanGen();
     }
     // Background thread, every ~16 ms.
     ULONGLONG NextTurbo = 0;
@@ -473,11 +467,6 @@ namespace {
                 }
             }
         } else ResetKeyHeld = false;
-        if (ResetStage == 0 && InEditTool && InterlockedExchange(&PadResetPending, 0) == 1) {
-            EditIgnoreUntil = Now + 300;
-            ResetStage = 4; ResetOpenedEdit = false; ResetStageAt = GetTickCount64() + 30;
-            EditLog("reset on release: controller reset, confirming");
-        }
         if (ResetStage == 2 && Now >= ResetStageAt) {
             if (ResetOpenedEdit) SendButtonEvent(Ev, true);
             ResetOpenedEdit = false;
@@ -485,10 +474,6 @@ namespace {
         } else if (ResetStage == 3 && Now >= ResetStageAt) {
             ResetStage = 0;
             if (InEditTool) ConfirmEdit(Ev, "reset on release: build reset and confirmed");
-            EditIgnoreUntil = GetTickCount64() + 200;
-        } else if (ResetStage == 4 && Now >= ResetStageAt) {
-            ResetStage = 0;
-            if (InEditTool) ConfirmEdit(Ev, "reset on release: build reset and confirmed (controller)");
             EditIgnoreUntil = GetTickCount64() + 200;
         }
     }
