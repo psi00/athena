@@ -4083,9 +4083,6 @@ void AFortGameMode::ReadyToStartMatch_(UObject* Context, FFrame& Stack, bool* Re
                                         {
                                             auto& Items = GetFromOffset<TArray<UFortItemDefinition*>>(Startup, ItemsOff);
                                             printf("[Syndicate][AITest] botdata inv items=%d\n", Items.Num());
-                                            for (int I = 0; I < Items.Num() && I < 12; ++I)
-                                                printf("[Syndicate][AITest] botdata item %s\n",
-                                                    Items[I] ? Items[I]->Name.ToString().c_str() : "null");
                                         }
                                 }
                             }
