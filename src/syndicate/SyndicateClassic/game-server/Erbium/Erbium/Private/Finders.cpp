@@ -1480,6 +1480,28 @@ uint64_t FindClearAbility()
     return ClearAbility;
 }
 
+uint64 FindLevelVisibilityImplJump()
+{
+    auto sRef = Memcury::Scanner::FindStringRef(L"ServerUpdateLevelVisibility() ignored non-existant package. PackageName='%s', FileName='%s'", false).Get();
+    if (!sRef) return 0;
+    uint64 Start = 0;
+    for (int i = 1; i < 0x800; i++)
+    {
+        auto p = (uint8_t*)(sRef - i);
+        if (p[0] == 0x48 && p[1] == 0x89 && p[2] == 0x5C && p[3] == 0x24 && p[4] == 0x08 &&
+            p[5] == 0x48 && p[6] == 0x89 && p[7] == 0x6C && p[8] == 0x24 && p[9] == 0x10)
+        { Start = (uint64)p; break; }
+    }
+    if (!Start) return 0;
+    for (int i = 0; i < 0x200; i++)
+    {
+        auto p = (uint8_t*)(Start + i);
+        if (p[0] == 0x84 && p[1] == 0xC0 && p[2] == 0x75)
+            return (uint64)(p + 2);
+    }
+    return 0;
+}
+
 uint64 FindLevelVisibilityValidate(int useRefNum)
 {
     auto sRef = Memcury::Scanner::FindStringRef(L"ServerUpdateLevelVisibility() Invalid package name: %s (%s)", false, useRefNum).Get();

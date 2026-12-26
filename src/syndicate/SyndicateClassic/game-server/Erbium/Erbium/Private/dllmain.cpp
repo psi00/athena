@@ -496,6 +496,12 @@ void Main()
         Utils::Patch<uint8_t>(LevelVisibilityValidate + 2, 0xC3);
         printf("[Syndicate] ServerUpdate(Multiple)LevelsVisibility validate bypass #%d at %p\n", Ref, (void*)LevelVisibilityValidate);
     }
+    auto LevelVisibilityImplJump = FindLevelVisibilityImplJump();
+    if (LevelVisibilityImplJump)
+    {
+        Utils::Patch<uint8_t>(LevelVisibilityImplJump, 0xEB);
+        printf("[Syndicate] ServerUpdateLevelVisibility package check bypass at %p\n", (void*)LevelVisibilityImplJump);
+    }
     auto ReservationValidate = FindReservationValidate();
     if (ReservationValidate)
     {
