@@ -487,14 +487,24 @@ void Main()
     if (GameSessionPatch)
         Utils::Patch<uint8_t>(GameSessionPatch, 0x85);
 
-    auto LevelVisibilityValidate = FindLevelVisibilityValidate();
-    if (LevelVisibilityValidate)
+    for (int Ref = 0; Ref < 2; Ref++)
     {
+        auto LevelVisibilityValidate = FindLevelVisibilityValidate(Ref);
+        if (!LevelVisibilityValidate) continue;
         Utils::Patch<uint8_t>(LevelVisibilityValidate, 0xB0);
         Utils::Patch<uint8_t>(LevelVisibilityValidate + 1, 0x01);
         Utils::Patch<uint8_t>(LevelVisibilityValidate + 2, 0xC3);
-        printf("[Syndicate] ServerUpdateLevelVisibility validate bypass at %p\n", (void*)LevelVisibilityValidate);
+        printf("[Syndicate] ServerUpdate(Multiple)LevelsVisibility validate bypass #%d at %p\n", Ref, (void*)LevelVisibilityValidate);
     }
+    auto ReservationValidate = FindReservationValidate();
+    if (ReservationValidate)
+    {
+        Utils::Patch<uint8_t>(ReservationValidate, 0xB0);
+        Utils::Patch<uint8_t>(ReservationValidate + 1, 0x01);
+        Utils::Patch<uint8_t>(ReservationValidate + 2, 0xC3);
+        printf("[Syndicate] reservation validate bypass at %p\n", (void*)ReservationValidate);
+    }
+    else printf("[Syndicate] reservation validate not found\n");
 
     MH_Initialize();
 

@@ -1166,10 +1166,11 @@ uint64_t FindKickPlayer()
             for (int i = 0; i < 0x800; i++)
             {
                 if (*(uint8_t*)(sRef - i) == 0x48 && *(uint8_t*)(sRef - i + 1) == 0x8B && *(uint8_t*)(sRef - i + 2) == 0xC4)
-                    return sRef - i;
+                { printf("[Syndicate] KickPlayer ref %p -> %p\n", (void*)sRef, (void*)(sRef - i)); return sRef - i; }
                 if (*(uint8_t*)(sRef - i) == 0x48 && *(uint8_t*)(sRef - i + 1) == 0x89 && *(uint8_t*)(sRef - i + 2) == 0x5C)
-                    return sRef - i;
+                { printf("[Syndicate] KickPlayer ref %p -> %p\n", (void*)sRef, (void*)(sRef - i)); return sRef - i; }
             }
+        printf("[Syndicate] KickPlayer string ref not found (sRef=%p)\n", (void*)sRef);
         return 0;
     }
     else if (VersionInfo.FortniteVersion >= 7.00 && VersionInfo.FortniteVersion <= 15.50)
@@ -1479,15 +1480,31 @@ uint64_t FindClearAbility()
     return ClearAbility;
 }
 
-uint64 FindLevelVisibilityValidate()
+uint64 FindLevelVisibilityValidate(int useRefNum)
 {
-    auto sRef = Memcury::Scanner::FindStringRef(L"ServerUpdateLevelVisibility() Invalid package name: %s (%s)", false).Get();
+    auto sRef = Memcury::Scanner::FindStringRef(L"ServerUpdateLevelVisibility() Invalid package name: %s (%s)", false, useRefNum).Get();
     if (!sRef) return 0;
     for (int i = 1; i < 0x400; i++)
     {
         auto p = (uint8_t*)(sRef - i);
         if ((p[0] == 0x40 && p[1] == 0x57) || (p[0] == 0x40 && p[1] == 0x55) ||
             (p[0] == 0x48 && p[1] == 0x89 && p[2] == 0x5C) || (p[0] == 0x48 && p[1] == 0x8B && p[2] == 0xC4))
+            return (uint64_t)p;
+    }
+    return 0;
+}
+
+uint64 FindReservationValidate()
+{
+    if (VersionInfo.FortniteVersion < 13) return 0;
+    auto sRef = Memcury::Scanner::FindStringRef(L"No reservation in game", false).Get();
+    if (!sRef) return 0;
+    for (int i = 1; i < 0x400; i++)
+    {
+        auto p = (uint8_t*)(sRef - i);
+        if ((p[0] == 0x48 && p[1] == 0x89 && (p[2] == 0x5C || p[2] == 0x6C || p[2] == 0x74)) ||
+            (p[0] == 0x40 && (p[1] == 0x53 || p[1] == 0x55 || p[1] == 0x57)) ||
+            (p[0] == 0x48 && p[1] == 0x8B && p[2] == 0xC4))
             return (uint64_t)p;
     }
     return 0;
