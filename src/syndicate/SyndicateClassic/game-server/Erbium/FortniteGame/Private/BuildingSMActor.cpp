@@ -14,6 +14,24 @@ void SyndicateRecordStatText(AActor* PlayerController, long long StatEvent, int3
 
 void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGameplayTagContainer DamageTags, FVector Momentum, __int64 HitInfo, AActor* InstigatedBy, AActor* DamageCauser, __int64 EffectContext)
 {
+	if (VersionInfo.FortniteVersion >= 13.f)
+	{
+		static int Logged = 0;
+		if (Logged++ < 30)
+		{
+			char L[320];
+			snprintf(L, sizeof(L), "[Syndicate] OnDamageServer actor=%s cls=%s dmg=%.1f h0=%.0f placed=%d canDmg=%d inst=%s causer=%s\n",
+				Actor ? Actor->Name.ToString().c_str() : "null",
+				Actor && Actor->Class ? Actor->Class->Name.ToString().c_str() : "?",
+				Damage,
+				Actor ? Actor->GetHealth() : -1.f,
+				Actor && Actor->HasbPlayerPlaced() ? int(Actor->bPlayerPlaced) : -1,
+				Actor && Actor->HasbCanBeDamaged() ? int(Actor->bCanBeDamaged) : -1,
+				InstigatedBy ? InstigatedBy->Class->Name.ToString().c_str() : "null",
+				DamageCauser ? DamageCauser->Class->Name.ToString().c_str() : "null");
+			printf("%s", L); fflush(stdout);
+		}
+	}
 	// UWorld::GetWorld() goes through Engine->GameViewport, which is transiently null while the map
 	// switches (client presses Play / travel). Damage events can still fire during that teardown and
 	// used to crash here reading World->GameState (access violation at 0x118).
@@ -643,6 +661,7 @@ void ABuildingSMActor::PostLoadHook()
 	}
 
 	auto OnDamageServerAddr = FindFunctionCall(L"OnDamageServer", VersionInfo.EngineVersion == 4.16 ? std::vector<uint8_t>{ 0x4C, 0x89, 0x4C } : VersionInfo.EngineVersion == 4.19 || VersionInfo.EngineVersion >= 4.27 ? std::vector<uint8_t>{ 0x48, 0x8B, 0xC4 } : std::vector<uint8_t>{ 0x40, 0x55 });
+	if (VersionInfo.FortniteVersion >= 13.f) { printf("[Syndicate] OnDamageServer hook at %p\n", (void*)OnDamageServerAddr); fflush(stdout); }
 
 	Utils::Hook(OnDamageServerAddr, OnDamageServer, OnDamageServerOG);
 
