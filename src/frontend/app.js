@@ -512,7 +512,7 @@ for (const btn of document.querySelectorAll("#diffGrid button")) {
   });
 }
 el("botsInput").addEventListener("change", (e) => {
-  const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+  const v = Math.max(0, Math.min(200, Number(e.target.value) || 0));
   e.target.value = v;
   saveCfg({ bots_min: v, bots_max: v });
 });

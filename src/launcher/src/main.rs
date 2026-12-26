@@ -1819,7 +1819,7 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
         "bot" | "easy" | "medium" | "hard" | "variety" => cfg.difficulty.as_str(),
         _ => "medium",
     };
-    let bot_count = cfg.bots_max.clamp(0, 99);
+    let bot_count = cfg.bots_max.clamp(0, 200);
     let tick_rate = if bot_count <= 30 { "60" } else { "30" };
 
     let dlls = resolve_dlls_dir(&cfg).ok_or_else(|| {

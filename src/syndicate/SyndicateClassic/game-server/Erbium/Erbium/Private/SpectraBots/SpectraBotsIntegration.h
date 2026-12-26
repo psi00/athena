@@ -2337,7 +2337,7 @@ namespace SpectraBots
             if (GetEnvironmentVariableW(L"TILTED_BOT_COUNT", Value, 16))
                 Count = _wtoi(Value);
             if (Count < 0) Count = 0;
-            if (Count > 99) Count = 99;
+            if (Count > 200) Count = 200;
         }
         return Count;
     }
