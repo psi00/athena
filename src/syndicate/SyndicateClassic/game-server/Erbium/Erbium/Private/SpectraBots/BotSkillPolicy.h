@@ -5,7 +5,7 @@ namespace SyndicateBotSkill {
 struct Profile { float Spread, FireInterval, BuildInterval; int Walls; bool Ramp; };
 inline bool MayRecover(bool HumanTeam,bool Storm,bool Fighting,float Quiet){return !HumanTeam && Storm && !Fighting && Quiet>=10.f;}
 inline bool Follow(bool Following,double Distance){return Distance>(Following?900.0:2000.0);}
-inline int Parse(const std::string& S){if(S=="bot")return 0;if(S=="easy")return 1;if(S=="hard")return 3;if(S=="variety")return 4;return 2;}
+inline int Parse(const std::string& S){if(S=="bot")return 0;if(S=="easy")return 1;if(S=="hard"||S=="sweat")return 3;if(S=="variety")return 4;return 2;}
 inline int Resolve(int Selected,unsigned Seed){return Selected==4?1+int(Seed%3):Selected;}
 // Phase 7: realistic 99-player lobby. 15% beginner, 30% average, 30% above-average, 20% advanced, 5% pro.
 // Returns the decision tier 0-3; a 4 means "advanced decisions + pro aim/reaction" (the caller sets B.Pro

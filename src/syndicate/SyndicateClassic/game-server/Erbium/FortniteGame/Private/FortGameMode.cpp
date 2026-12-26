@@ -2464,7 +2464,12 @@ void SyndicateNativeHenchmanTick()
 {
     // MANG henchmen/bosses only exist in Chapter 2 Season 2 (12.x). Do not touch older
     // seasons' nav system, spawners, inventories or bots.
+    // Written and checked on 12.50 only: on 12.00 loading them read a bad name and stopped the server.
+    // TILTED_HENCHMEN=1 tries them on the other 12.x builds.
     if (VersionInfo.FortniteVersion < 12.0 || VersionInfo.FortniteVersion >= 13.0)
+        return;
+    static const bool Checked = std::abs(double(VersionInfo.FortniteVersion) - 12.50) < 0.001 || GetEnvironmentVariableW(L"TILTED_HENCHMEN", nullptr, 0) > 0;
+    if (!Checked)
         return;
 
     LARGE_INTEGER PerfC, PerfF;
@@ -4901,7 +4906,9 @@ void AFortGameMode::ReadyToStartMatch_(UObject* Context, FFrame& Stack, bool* Re
         }
 
         static auto WaitingToStart = FName(L"WaitingToStart");
-        *Ret = GameMode->bWorldIsReady && (GameState->HasbPlaylistDataIsLoaded() ? GameState->bPlaylistDataIsLoaded : true) && GameMode->MatchState == WaitingToStart && bAllLevelsFinishedStreaming && (!VolumeManager || !(VolumeManager->HasbInSpawningStartup() ? VolumeManager->bInSpawningStartup : GameState->bInSpawningStartup)) && ReadyPlayers >= (GameMode->HasWarmupRequiredPlayerCount() ? GameMode->WarmupRequiredPlayerCount : 1);
+        // Diagnostic port only: the match starts with bots and no player.
+        static const bool BotsOnlyTest = FConfiguration::Port >= 17000 && GetEnvironmentVariableW(L"TILTED_BOT_POPULATION_TEST", nullptr, 0) > 0;
+        *Ret = GameMode->bWorldIsReady && (GameState->HasbPlaylistDataIsLoaded() ? GameState->bPlaylistDataIsLoaded : true) && GameMode->MatchState == WaitingToStart && bAllLevelsFinishedStreaming && (!VolumeManager || !(VolumeManager->HasbInSpawningStartup() ? VolumeManager->bInSpawningStartup : GameState->bInSpawningStartup)) && (BotsOnlyTest || ReadyPlayers >= (GameMode->HasWarmupRequiredPlayerCount() ? GameMode->WarmupRequiredPlayerCount : 1));
     }
     else
         *Ret = callOGWithRet(GameMode, Stack.GetCurrentNativeFunction(), ReadyToStartMatch);

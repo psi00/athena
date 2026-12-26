@@ -12,6 +12,8 @@
 #include "BotAwareness.h"
 #include "BotSurvival.h"
 #include "BotSustain.h"
+#include "BotMotion.h"
+#include "BotSeason.h"
 #include "BotLootPlan.h"
 #include "MatchStartGate.h"
 #include "SyndicateTelemetry.h"
@@ -139,24 +141,38 @@ namespace SpectraBots
     template<typename T> inline const T* BotFindObject(const wchar_t* Path,const UClass* Class=T::StaticClass()){return (const T*)BotFindObject(Path,Class);}
 
     inline void CommitBotDamageAttribute(AFortPlayerPawnAthena* Pawn,const char* Name,float Value);
-    // Seasons 6.20, 7.40, 8.50, 9.40 and 10.31 run the Season 5 bot behaviour (same island family,
-    // loot taken from each build's own loot table). Not yet validated in game like Seasons 1-5.
-    inline bool NewBotSeason() { const auto V=VersionInfo.FortniteVersion; return V>=6 && V<19; } // Chapters 1 (S6+) and 2
-    inline bool Season5Like() { return VersionInfo.FortniteVersion==5.10 || NewBotSeason(); }
+    // Season families (BotSeason.h): every build runs the bots, listed or not. Seasons 6 and later share the
+    // Season 5 behaviour, with loot, towns, storm and phases read from the running build.
+    inline bool NewBotSeason(){return SyndicateBotSeason::Season6Up(VersionInfo.FortniteVersion);}
+    inline bool Season5Like(){return SyndicateBotSeason::Season5Up(VersionInfo.FortniteVersion);}
     // Pre-season (1.7.2) and Season 1 (1.8.x) run the same legacy paths as 1.11.
-    inline bool EarlyChapterOne(){const auto V=VersionInfo.FortniteVersion;return V==1.72 || V==1.8 || V==1.81 || V==1.82;}
-    inline bool SharedBotSeason() { const auto V=VersionInfo.FortniteVersion; return EarlyChapterOne() || V==1.10 || V==1.11 || V==2.5 || V==3.5 || V==3.6 || (V>=4 && V<5) || V==5.10 || NewBotSeason(); }
-    inline bool LegacyCertBotSeason(){return VersionInfo.FortniteVersion==1.10 || VersionInfo.FortniteVersion==1.11 || EarlyChapterOne();}
-    inline bool TacticalBotSeason(){return VersionInfo.FortniteVersion==3.5 || (VersionInfo.FortniteVersion>=4 && VersionInfo.FortniteVersion<5) || Season5Like();}
+    inline bool EarlyChapterOne(){return SyndicateBotSeason::Early(VersionInfo.FortniteVersion);}
+    inline bool SharedBotSeason(){return true;} // no build is refused; missing features are detected where they are used
+    inline bool LegacyCertBotSeason(){return SyndicateBotSeason::Legacy(VersionInfo.FortniteVersion);}
+    inline bool TacticalBotSeason(){return SyndicateBotSeason::TacticalUp(VersionInfo.FortniteVersion);}
+    inline bool SeasonThree(){return SyndicateBotSeason::Season3(VersionInfo.FortniteVersion);}
     // Building and build fights (ramp-rush answers, edit peeks, wall takes, box fighting, piece control)
     // as tuned for Season 3, in every supported season including Pre-season and Season 1. Looting and
     // unstick tuning stay on TacticalBotSeason().
     inline bool BuildFightSeason(){return TacticalBotSeason() || SharedBotSeason();}
+    // Storm and match phase live on the game state, and on the phase logic component in recent builds.
+    inline AFortSafeZoneIndicator* BotStormZone(AFortGameStateAthena* GS){
+        if(GS && GS->HasSafeZoneIndicator() && GS->SafeZoneIndicator)return (AFortSafeZoneIndicator*)GS->SafeZoneIndicator;
+        auto W=UWorld::GetWorld();if(!W || !UFortGameStateComponent_BattleRoyaleGamePhaseLogic::StaticClass())return nullptr;
+        auto Logic=UFortGameStateComponent_BattleRoyaleGamePhaseLogic::Get(W);
+        return Logic && Logic->HasSafeZoneIndicator()?Logic->SafeZoneIndicator:nullptr;
+    }
+    inline int BotGamePhase(AFortGameStateAthena* GS){ // -1: unknown
+        if(GS && GS->HasGamePhase())return int(GS->GetGamePhase());
+        auto W=UWorld::GetWorld();if(!W || !UFortGameStateComponent_BattleRoyaleGamePhaseLogic::StaticClass())return -1;
+        auto Logic=UFortGameStateComponent_BattleRoyaleGamePhaseLogic::Get(W);if(!Logic)return -1;
+        auto Off=Logic->GetOffset("GamePhase");return Off==uint32(-1)?-1:int(GetFromOffset<uint8>(Logic,Off));
+    }
     inline bool FiftyTeamMode(){return VersionInfo.FortniteVersion>=4 && std::wstring(FConfiguration::Playlist).find(L"Playlist_50v50")!=std::wstring::npos;}
     inline bool FiftyWaitForApproach(float Distance,float Previous,float SecondsLeft){return Distance>18000.f && (Previous<0 || Distance<Previous) && SecondsLeft>8.f;}
     inline bool FiftyLandingZone(FVector& Center,float& Radius){
         auto W=UWorld::GetWorld();auto GS=W?(AFortGameStateAthena*)W->GameState:nullptr;
-        auto Z=GS && GS->HasSafeZoneIndicator()?(AFortSafeZoneIndicator*)GS->SafeZoneIndicator:nullptr;
+        auto Z=BotStormZone(GS);
         if(!Z || Z->bActorIsBeingDestroyed || !Z->HasNextCenter() || !Z->HasNextRadius())return false;
         Center=Z->NextCenter;Radius=Z->NextRadius;
         return std::isfinite(Center.X) && std::isfinite(Center.Y) && std::isfinite(Radius) && Radius>1000;
@@ -285,6 +301,8 @@ namespace SpectraBots
         bool FollowingPath = false;
         float DetourTime = 0.f;
         float DetourSide = 1.f;float NavigationYaw=0;bool NavigationYawReady=false;FVector AppliedMove{};
+        SyndicateMotion::Turn TurnState;float TurnWanted=0,TurnPending=0;bool TurnActive=false; // smooth turning, every frame
+        SyndicateMotion::GoalWatch GoalWatch;SyndicateMotion::TrapWatch TrapWatch;bool CirclingDetour=false; // walking in circles without getting closer
         FVector SafeDirection{};
         float ProbeTime = 0.f;
         float HeadingHold = 0.f;
@@ -1449,7 +1467,8 @@ namespace SpectraBots
     // give it a fresh GUID string. The shared reference count is pinned high
     // so the engine never frees this memory. Distinct IDs stop the client's
     // name cache from showing one name for every bot.
-    inline bool CloneBotIdBuild(){return VersionInfo.FortniteVersion>=7.0 && VersionInfo.FortniteVersion<19.0;}
+    // The template is copied from a real player's ID and checked first, so any other build may try it.
+    inline bool CloneBotIdBuild(){return VersionInfo.FortniteVersion>=2 && !NativeBotIdBuild();}
     struct SyndicateIdTemplate{uint8 Obj[64];void* CtrlVft=nullptr;int StrOff=8;bool Ready=false;bool Rejected=false;char Dump[200]{};};
     inline SyndicateIdTemplate& BotIdTemplate(){static SyndicateIdTemplate T;return T;}
     inline bool ValidIdString(uint8* At){
@@ -2057,7 +2076,7 @@ namespace SpectraBots
         ApplyBotAccessories(B);
     }
 
-    inline float BotSprintSpeed() { return (LegacyCertBotSeason() || VersionInfo.FortniteVersion==3.5) ? 600.f : 800.f; }
+    inline float BotSprintSpeed() { return (LegacyCertBotSeason() || SeasonThree()) ? 600.f : 800.f; }
 
     inline void RequestSprint(Bot& B)
     {
@@ -2065,7 +2084,7 @@ namespace SpectraBots
         // Season 4's player sprint ability rejects an AI controller (it has
         // no owning client). Set the replicated native movement style instead.
         // CharacterMovement still integrates acceleration, gravity and collision.
-        if (B.Pawn && (VersionInfo.FortniteVersion < 5.0 || Season5Like()))
+        if (B.Pawn)
         {
             // Initialize this bot's scalar attributes without copying another
             // player's modifiers, clamping state, or temporary movement effects.
@@ -2369,6 +2388,25 @@ namespace SpectraBots
     // 0 = warmup assets are not streamed in yet, 1 = spawned, 2 = failed (retry)
     // Location of the real (non-bot) player, so bots can appear right next to the
     // human instead of at an arbitrary PlayerStart the player cannot see.
+    // The "startaircraft" command goes through a player's connection. Without a name it takes the first
+    // controller of the world; when that one is a bot (first player gone, or a bots-only test) the bus never
+    // left. Use a connected player, and call the game directly when there is none.
+    inline void StartBus(UWorld* World)
+    {
+        if(!World)return;
+        auto Net=(UNetDriver*)World->NetDriver;
+        if(Net)for(auto Conn:Net->ClientConnections)if(Conn && Conn->PlayerController){
+            UKismetSystemLibrary::ExecuteConsoleCommand(World,FString(L"startaircraft"),Conn->PlayerController);return;
+        }
+        auto Mode=(AFortGameMode*)World->AuthorityGameMode;
+        if(Mode && AFortGameMode::StartAircraftPhaseOG){
+            static ULONGLONG Next=0;const auto Now=GetTickCount64();if(Now<Next)return;Next=Now+1000;
+            const bool Left=AFortGameMode::StartAircraftPhase(Mode,0);
+            AppendBotLog(Left?"bus: started without a player\n":"bus: the game refused to start it\n");return;
+        }
+        UKismetSystemLibrary::ExecuteConsoleCommand(World,FString(L"startaircraft"),nullptr);
+    }
+
     inline bool HumanPlayerLocation(FVector& Out)
     {
         auto World = UWorld::GetWorld();
@@ -2694,7 +2732,8 @@ namespace SpectraBots
         // ChangeName can resolve a different state after AI possession. Write
         // the actual replicated roster state, owning a separate engine string.
         auto Encoded = B.DisplayName;
-        if (LegacyCertBotSeason() || VersionInfo.FortniteVersion==3.5 || (VersionInfo.FortniteVersion >= 4.f && VersionInfo.FortniteVersion < 5.f) || VersionInfo.FortniteVersion==5.10) {
+        const auto NameKey=SyndicateBotSeason::Names(VersionInfo.FortniteVersion);
+        if (NameKey==SyndicateBotSeason::NameKey::Keyed) {
             // Season 4 GetPlayerName adds the rolling 3-bit key on read.
             unsigned Key = unsigned(Encoded.size()) & 3;
             for (auto& Ch : Encoded) { Key += 3; Ch -= wchar_t(Key & 7); }
@@ -2709,7 +2748,7 @@ namespace SpectraBots
         };
         // 1.7.2 / 1.8.x share the legacy name path but may not obfuscate stored names: the keyed
         // name showed up as garbage ("t`y") in the kill feed. Verify the round trip there too.
-        if (NewBotSeason() || EarlyChapterOne()) {
+        if (NameKey==SyndicateBotSeason::NameKey::Probe) {
             // Unknown whether these builds obfuscate stored names: try the Season 5 encoding,
             // read it back, and fall back to the plain name if it does not round-trip.
             auto Keyed = B.DisplayName; unsigned Key = unsigned(Keyed.size()) & 3;
@@ -2718,7 +2757,7 @@ namespace SpectraBots
             if (auto ReadName=B.State->GetFunction("GetPlayerName")) { auto Back=B.State->Call<FString>(ReadName); bool Same=wcscmp(Back.ToWString().c_str(),B.DisplayName.c_str())==0; Back.Free(); if(!Same){Encoded=B.DisplayName;} }
             // 1.7.2 / 1.8.x have no GetPlayerName to check with: they read the stored name as is, so
             // the keyed name showed up scrambled ("pacj_", "t`y"). Store the plain name there.
-            else if (EarlyChapterOne()) Encoded = B.DisplayName;
+            else if (!NewBotSeason()) Encoded = B.DisplayName;
         }
         StoreName(Encoded);
         auto Id = B.State->GetOffset("PlayerId");
@@ -2898,6 +2937,7 @@ namespace SpectraBots
     // system, so a town keeps its spot across seasons (X = north, Y = east). Every chest within
     // Radius counts as that town, including houses that stream in as generic plots.
     struct HotTown{const char* Name;float X,Y,Radius;};
+    inline bool HotPoisFromChests=false; // no named levels in this build: towns are found from the chests
     inline size_t HotPresetCount=0;inline std::vector<float> HotPresetRadius;
     inline std::vector<HotTown> SeasonHotTowns(){
         const HotTown Retail{"RetailRow",25000,38000,9000},Mall{"MegaMall",25000,38000,9000},Salty{"SaltySprings",4400,-9200,7500},
@@ -2925,8 +2965,7 @@ namespace SpectraBots
     }
     inline std::string PoiLevelName(const UObject* Actor){
         for(auto O=Actor;O;O=O->Outer){std::string N=O->Name.ToString().c_str();
-            if(N.rfind("Apollo_POI_",0)==0)N="Athena_POI_"+N.substr(11); // Chapter 2 levels: Apollo_POI_<Town>
-            if(N.rfind("Athena_POI_",0)==0){
+            if(auto Poi=SyndicateBotSeason::PoiName(N);!Poi.empty()){N=Poi; // Athena_, Apollo_, Artemis_...POI_<Town>
             // GenericPlot levels are single houses, not named locations.
             if(N.find("GenericPlot")!=std::string::npos)return {};
             // Merge variants of one location (Lake_004, Lake_004b, Lake_004_d).
@@ -2936,8 +2975,8 @@ namespace SpectraBots
         return {};
     }
     inline void EnsureHotPois(){
-        auto World=UWorld::GetWorld();auto Now=GetTickCount64();
-        if(HotPoiWorld!=World){HotPoiWorld=World;HotPoiReady=false;HotPois.clear();HotAssign.clear();HotPoiRetry=0;}
+        auto World=UWorld::GetWorld();auto Now=GetTickCount64();static int Misses=0;
+        if(HotPoiWorld!=World){HotPoiWorld=World;HotPoiReady=false;HotPois.clear();HotAssign.clear();HotPoiRetry=0;HotPoisFromChests=false;Misses=0;}
         if(HotPoiReady||Now<HotPoiRetry||!World)return;HotPoiRetry=Now+5000;
         TArray<ABuildingContainer*> Found;Utils::GetAll<ABuildingContainer>(Found);
         std::unordered_map<std::string,HotPoi> ByName;std::vector<FVector> Unnamed,Chests2;
@@ -2954,7 +2993,15 @@ namespace SpectraBots
         for(auto& [Name,H]:ByName){if(H.Chests<4)continue;
             if(HasRoamBounds && H.Center.X>=RoamMinX-8000 && H.Center.X<=RoamMaxX+8000 && H.Center.Y>=RoamMinY-8000 && H.Center.Y<=RoamMaxY+8000)continue;
             List.push_back(H);}
-        if(List.size()<4)return;
+        if(List.size()<4){
+            // Give named levels a few tries to stream in, then find the towns from the chests alone.
+            if(++Misses<4 || Chests2.size()<30)return;
+            std::vector<SyndicateBotSeason::Spot> Spots;
+            for(auto& P:Chests2)if(!(HasRoamBounds && P.X>=RoamMinX-8000 && P.X<=RoamMaxX+8000 && P.Y>=RoamMinY-8000 && P.Y<=RoamMaxY+8000))Spots.push_back({double(P.X),double(P.Y),double(P.Z),1});
+            auto Towns=SyndicateBotSeason::TownsFromChests(Spots);if(Towns.size()<4)return;
+            List.clear();HotPoisFromChests=true;
+            for(size_t I=0;I<Towns.size();++I){HotPoi H;H.Name="Athena_POI_Town"+std::to_string(I+1);H.Center.X=Towns[I].X;H.Center.Y=Towns[I].Y;H.Center.Z=Towns[I].Z;H.Chests=Towns[I].Chests;List.push_back(H);}
+        }
         // Rank by size with some per-match variety: the biggest towns are the
         // usual hot drops, mid-size spots get groups, small ones a few bots.
         std::vector<std::pair<double,size_t>> Rank;
@@ -3002,7 +3049,7 @@ namespace SpectraBots
         if(!HotPoiReady)return -1;
         for(size_t I=0;I<HotPresetCount && I<HotPois.size();++I)if(FlatDistance(P,HotPois[I].Center)<HotPresetRadius[I])return int(I);
         auto Name=PoiLevelName(Actor);
-        if(!Name.empty()){for(size_t I=0;I<HotPois.size();++I)if(HotPois[I].Name==Name)return int(I);return -1;}
+        if(!Name.empty()){for(size_t I=0;I<HotPois.size();++I)if(HotPois[I].Name==Name)return int(I);if(!HotPoisFromChests)return -1;}
         int Best=-1;double BestD=7000;
         for(size_t I=HotPresetCount;I<HotPois.size();++I){double D=FlatDistance(P,HotPois[I].Center);if(D<BestD){BestD=D;Best=int(I);}}
         return Best;
@@ -3119,10 +3166,11 @@ namespace SpectraBots
         EnsureHotPois();
         if(HotPoiReady)return Index>=0 && Index<(int)HotAssign.size()?HotAssign[Index]:-1;
         int Quota=int(Count*.15f+.5f);int Region=Quota>0 && Index<Quota*4?Index/Quota:-1;
+        if(SyndicateBotSeason::Chapter2Up(VersionInfo.FortniteVersion))return -1; // those four towns are on the Chapter 1 island
         return LegacyCertBotSeason() && Region==0?-1:Region;
     }
     inline int NamedDropRegion(const UObject* Actor){
-        if(!Actor)return -1;
+        if(!Actor || SyndicateBotSeason::Chapter2Up(VersionInfo.FortniteVersion))return -1;
         for(auto O=Actor;O;O=O->Outer){auto N=O->Name.ToString();
             if(N=="Athena_POI_City_001")return 0;
             if(N=="Athena_POI_Suburban_006")return 1;
@@ -4544,7 +4592,7 @@ namespace SpectraBots
             // Being revived: the knocked bar holds still until the revive finishes or is cancelled.
             {bool Reviving=false;for(auto& R:SyndicateDBNO::HumanBotRevives)if(R.Target.Get()==P && SyndicateDBNO::HumanReviveStillValid(R))Reviving=true;
              if(Reviving){Knock.Elapsed=0;Knock.LastHealth=P->GetHealth();++I;continue;}}
-            if(VersionInfo.FortniteVersion==3.5 || (VersionInfo.FortniteVersion>=4 && VersionInfo.FortniteVersion<5)){
+            if(SeasonThree() || SyndicateBotSeason::Season4(VersionInfo.FortniteVersion)){
                 // Supply missing bleed only; never undo damage or double native bleed.
                 Knock.Elapsed+=(std::max)(0.f,DT);
                 if(Knock.Elapsed<1.f){++I;continue;}
@@ -4678,10 +4726,7 @@ namespace SpectraBots
         return KillerPawn && !KillerPawn->bActorIsBeingDestroyed?(AActor*)KillerPawn->CurrentWeapon:nullptr;
     }
     template<typename S> inline bool NewSeasonBotGunName(const S& Name){
-        if(Name.find("Athena")==Name.npos)return false;
-        bool Known=false;for(auto Kind:{"Assault","Shotgun","SMG","Pistol","Sniper","Rifle","Minigun","LMG"})if(Name.find(Kind)!=Name.npos)Known=true;
-        for(auto Odd:{"Grappl","Boom","Balloon","Zipline","Rift","Portafort","Bush","Chiller","Port-a","Flint","Infinity","Drum","Harpoon","Proximity","Sticky","Quad","Stink","Clinger"})if(Name.find(Odd)!=Name.npos)Known=false;
-        return Known;
+        return SyndicateBotSeason::UsableGunName(std::string(Name.c_str()),VersionInfo.FortniteVersion);
     }
     inline const std::vector<const UFortWeaponItemDefinition*>& BotLootGuns()
     {
@@ -4702,9 +4747,9 @@ namespace SpectraBots
             if(VersionInfo.FortniteVersion>=11){if(!SyndicateInChapter2LootPool(Gun))continue;Gun=(decltype(Gun))SyndicateClassicArPumpSwap((UObject*)Gun);} // Chapter 2: only the season's real pool (no vaulted Chapter 1 guns), classic AR/pump switch
             if(SyndicateVaultedThisSeason((const UObject*)Gun))continue; // vaulted this season (Season X: Heavy Shotgun)
             auto Name=Gun->Name.ToString();
-            bool TablePool=LegacyCertBotSeason() || VersionInfo.FortniteVersion==2.5 || NewBotSeason();
+            bool TablePool=LegacyCertBotSeason() || SyndicateBotSeason::Season2(VersionInfo.FortniteVersion) || NewBotSeason();
             if(!TablePool && !SyndicateSeason4Gun(Name.c_str(),VersionInfo.FortniteVersion))continue;
-            if(TablePool && (Name.find("Athena")==Name.npos || !Gun->IsA(FindClass("FortWeaponRangedItemDefinition"))))continue;
+            if(TablePool && ((VersionInfo.FortniteVersion<13 && Name.find("Athena")==Name.npos) || !Gun->IsA(FindClass("FortWeaponRangedItemDefinition"))))continue;
             // New seasons: keep to ordinary guns the bot code knows how to aim.
             if(NewBotSeason() && !NewSeasonBotGunName(Name))continue;
             if(std::find(Pool.begin(),Pool.end(),Gun)==Pool.end())Pool.push_back(Gun);
@@ -4727,9 +4772,9 @@ namespace SpectraBots
             if(VersionInfo.FortniteVersion>=11){if(!SyndicateInChapter2LootPool(Gun))continue;Gun=(decltype(Gun))SyndicateClassicArPumpSwap((UObject*)Gun);} // Chapter 2: only the season's real pool (no vaulted Chapter 1 guns), classic AR/pump switch
             if(SyndicateVaultedThisSeason((const UObject*)Gun))continue; // vaulted this season (Season X: Heavy Shotgun)
             auto Name=Gun->Name.ToString();
-            bool TablePool=LegacyCertBotSeason() || VersionInfo.FortniteVersion==2.5 || NewBotSeason();
+            bool TablePool=LegacyCertBotSeason() || SyndicateBotSeason::Season2(VersionInfo.FortniteVersion) || NewBotSeason();
             if(!TablePool && !SyndicateSeason4Gun(Name.c_str(),VersionInfo.FortniteVersion))continue;
-            if(TablePool && (Name.find("Athena")==Name.npos || !Gun->IsA(Ranged)))continue;
+            if(TablePool && ((VersionInfo.FortniteVersion<13 && Name.find("Athena")==Name.npos) || !Gun->IsA(Ranged)))continue;
             if(NewBotSeason() && !NewSeasonBotGunName(Name))continue;
             if(std::find(Pool.begin(),Pool.end(),Gun)==Pool.end())Pool.push_back(Gun);
         }
@@ -4747,7 +4792,7 @@ namespace SpectraBots
         if(!Gun)return false;
         if(VersionInfo.FortniteVersion>=11 && !SyndicateInChapter2LootPool(Gun))return false; // vaulted in Chapter 2
         if(SyndicateVaultedThisSeason((const UObject*)Gun))return false; // vaulted this season (Season X: Heavy Shotgun)
-        if(!LegacyCertBotSeason() && VersionInfo.FortniteVersion!=2.5 && !NewBotSeason())return SyndicateSeason4Gun(Gun->Name.ToString().c_str(),VersionInfo.FortniteVersion);
+        if(!LegacyCertBotSeason() && !SyndicateBotSeason::Season2(VersionInfo.FortniteVersion) && !NewBotSeason())return SyndicateSeason4Gun(Gun->Name.ToString().c_str(),VersionInfo.FortniteVersion);
         // New seasons: judge the gun itself (cheap) instead of requiring it in the loot pool,
         // which is only partly known while loot is still loading.
         if(NewBotSeason()){
@@ -4946,7 +4991,7 @@ namespace SpectraBots
         bool Busy=Fighting || V<B.LastVitals-.1f || B.StormSample || B.Firing || B.ReloadRemaining>0;
         B.LastVitals=V;
         auto GS=(AFortGameStateAthena*)UWorld::GetWorld()->GameState;
-        auto Zone=GS && GS->HasSafeZoneIndicator()?(AFortSafeZoneIndicator*)GS->SafeZoneIndicator:nullptr;
+        auto Zone=BotStormZone(GS);
         bool ZoneReady=Zone && Zone->HasNextRadius() && Zone->HasNextCenter() && std::isfinite(Zone->NextRadius) && Zone->NextRadius>=100;
         UpdateBotShieldRecovery(B,DT,Busy || B.IncomingFire>0,ZoneReady);
         B.LastVitals=B.Pawn->GetHealth()+CurrentBotShield(B.Pawn);
@@ -5474,6 +5519,20 @@ namespace SpectraBots
     }
     inline void SetBotCrouch(Bot& B,bool Crouch);
     inline bool SurvivalIndoorsAt(Bot& B,FVector P);
+    // Seconds the bot can stand still before the storm makes it leave. The old rule refused every heal while the
+    // destination was more than 40 m away, even with the storm a minute out, so bots ran around at 17 health.
+    inline float BotStormSlack(Bot& B,FVector P){
+        const float Old=FlatDistance(P,B.ZoneDestination)>4000?0.f:8.f;
+        auto GS=(AFortGameStateAthena*)UWorld::GetWorld()->GameState;
+        auto Z=BotStormZone(GS);
+        if(!Z || !Z->HasNextRadius() || !Z->HasNextCenter() || !std::isfinite(Z->NextRadius) || Z->NextRadius<0)return Old;
+        SyndicateMotion::Storm S;S.X1=Z->NextCenter.X;S.Y1=Z->NextCenter.Y;S.R1=Z->NextRadius;
+        if(Z->HasPreviousRadius() && Z->HasPreviousCenter() && Z->PreviousRadius>0){S.X0=Z->PreviousCenter.X;S.Y0=Z->PreviousCenter.Y;S.R0=Z->PreviousRadius;}
+        else if(Z->HasLastRadius() && Z->HasLastCenter() && Z->LastRadius>0){S.X0=Z->LastCenter.X;S.Y0=Z->LastCenter.Y;S.R0=Z->LastRadius;}
+        S.Start=Z->SafeZoneStartShrinkTime;S.End=Z->SafeZoneFinishShrinkTime;S.Now=float(UGameplayStatics::GetTimeSeconds(UWorld::GetWorld()));
+        if(!std::isfinite(S.Start) || !std::isfinite(S.End) || S.End<=S.Start)return Old;
+        return SyndicateMotion::StormSlack(S,P.X,P.Y);
+    }
     // Builds the safety picture for item use: one eye-line trace from the opponent (cover) and a
     // roof check (indoors) when nobody is known.
     inline SyndicateSustain::Situation BotHealSituation(Bot& B,bool Rotating,bool InStorm){
@@ -5486,7 +5545,7 @@ namespace SpectraBots
                 S.InCover=ProbeGround(B.Pawn,Eye,Body,4,Block,BP,BN,&Cover,E) && Block && Cover && Cover!=B.Pawn && !Cover->Cast<AFortPlayerPawnAthena>();}}
         S.Boxed=B.HoldBoxed || (B.HealBoxAge<40.f && FlatDistance(P,B.HealBoxAt)<220);
         if(!S.InCover)S.InCover=S.Boxed || SurvivalIndoorsAt(B,P);
-        S.ZoneSlack=Rotating?(FlatDistance(P,B.ZoneDestination)>4000?0.f:8.f):1e9f;
+        S.ZoneSlack=Rotating?BotStormSlack(B,P):1e9f;
         S.InCombat=B.BuildFight.S!=SyndicateBuildFight::State::Neutral || (S.EnemyKnown && S.EnemyDistance<2600 && S.SincePressure<6.f);
         return S;
     }
@@ -6882,7 +6941,7 @@ namespace SpectraBots
         if(TacticalBotSeason() && (B.HasGun || B.InitialLootTime>0))return;
         if(B.EmergencyGunGiven || !B.bLanded || !B.Pawn || B.Pawn->IsDBNO() || B.Pawn->GetHealth()<=0)return;
         auto GS=(AFortGameStateAthena*)UWorld::GetWorld()->GameState;
-        auto Zone=GS && GS->HasSafeZoneIndicator()?(AFortSafeZoneIndicator*)GS->SafeZoneIndicator:nullptr;
+        auto Zone=BotStormZone(GS);
         if(!Zone || !Zone->HasNextRadius() || !Zone->HasNextCenter() || !std::isfinite(Zone->NextRadius) || Zone->NextRadius<100)return;
         std::vector<const UFortWeaponItemDefinition*> Shotguns,Automatics;
         for(auto Gun:BotLootGuns()){
@@ -8184,7 +8243,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                     // Seasons 5-X: same as 3.5/4.x. ForceKill knocks, then its death handling
                     // tears the pawn off and starts its life span; the player saw no knock, just
                     // death and spectating (7.40 squads). Repair the knocked pawn there too.
-                    if(VersionInfo.FortniteVersion==3.5 || (VersionInfo.FortniteVersion>=4 && VersionInfo.FortniteVersion<11)){
+                    if(SyndicateBotSeason::TacticalUp(VersionInfo.FortniteVersion) && !SyndicateBotSeason::Chapter2Up(VersionInfo.FortniteVersion)){
                         // ForceKill completes after its death callback. Repair the surviving
                         // DBNO pawn here, once, not from inside that callback or every tick.
                         Enemy->bTearOff=false;
@@ -8355,22 +8414,25 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                     auto T=Other.Enemy.Get();auto TS=T?(AFortPlayerStateAthena*)T->PlayerState:nullptr;
                     if(TS && TS->TeamIndex==B.State->TeamIndex && T!=B.Pawn)if(auto P2=Other.PawnRef.Get())SquadThreats.insert(P2);}
             }
+            bool CloseSeen=false;
             auto Consider = [&](AFortPlayerPawnAthena* Pawn, AFortPlayerStateAthena* State) {
                 if (!Pawn || Pawn == B.Pawn || Pawn->bActorIsBeingDestroyed || !State || State->TeamIndex == B.State->TeamIndex || (Pawn->GetHealth() <= 0 && !Pawn->IsDBNO())) return;
-                auto D = FlatDistance(P, Pawn->K2_GetActorLocation());
-                if(Pawn==B.Enemy.Get())D*=.75;
-                // A visible attacker takes priority over unrelated nearby opponents.
-                if(B.FireThreatTime>0 && Pawn==B.FireThreat.Get())D-=25000;
-                else if(SquadThreats.count(Pawn) && D<6000)D-=15000; // help a teammate who is in a fight
-                else if(B.AlertTime>0 && Pawn==B.HeardSource.Get() && D<6000)D-=6000; // the one we just heard shooting
-                if(Pawn->IsDBNO())D+=100000; // Prefer standing threats, but finish downed enemies.
-                Candidates.push_back({D,Pawn});
+                SyndicateMotion::TargetView V;V.Distance=FlatDistance(P,Pawn->K2_GetActorLocation());
+                V.Current=Pawn==B.Enemy.Get();V.Downed=Pawn->IsDBNO();
+                V.Shooter=B.FireThreatTime>0 && Pawn==B.FireThreat.Get();
+                V.SquadThreat=SquadThreats.count(Pawn)!=0;                       // help a teammate who is in a fight
+                V.Heard=B.AlertTime>0 && Pawn==B.HeardSource.Get();              // the one we just heard shooting
+                // Someone standing next to the bot in plain sight comes before a shooter far away.
+                V.CloseVisible=!V.Downed && V.Distance<SyndicateMotion::CloseRange && VisibleToBot(B,Pawn);
+                if(V.CloseVisible && Pawn!=Previous)CloseSeen=true;
+                Candidates.push_back({SyndicateMotion::TargetScore(V),Pawn});
             };
             auto Net = (UNetDriver*)UWorld::GetWorld()->NetDriver;
             if (Net) for (auto Conn : Net->ClientConnections) { auto PC = Conn ? Conn->PlayerController : nullptr; if (PC) Consider(PC->MyFortPawn, (AFortPlayerStateAthena*)PC->PlayerState); }
             for (auto& Other : Bots) if (!Other.Eliminated && Other.bLanded) Consider(Other.PawnRef.Get(), Other.State);
             std::sort(Candidates.begin(),Candidates.end(),[](auto& A,auto& C){return A.first<C.first;});
             bool HoldCover=Best!=nullptr;
+            if(HoldCover && CloseSeen){Best=nullptr;HoldCover=false;B.CoverFocusTime=0;} // stop staring at a wall while someone else stands right here
             auto Attacker=B.FireThreat.Get();if(HoldCover && B.FireThreatTime>0 && Attacker && Attacker!=Previous && !Attacker->bActorIsBeingDestroyed && Attacker->GetHealth()>0 && VisibleToBot(B,Attacker)){Best=nullptr;HoldCover=false;B.CoverFocusTime=0;}
             for(size_t I=0;!HoldCover && I<(std::min)(Candidates.size(),size_t(8));++I){
                 auto Q=Candidates[I].second;auto D=FlatDistance(P,Q->K2_GetActorLocation());
@@ -9201,26 +9263,69 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         auto Open=Wall->GetFunction("IsDoorOpen");auto Off=Wall->GetOffset("DoorComponent");
         return Open && Off!=uint32(-1) && GetFromOffset<UObject*>(Wall,Off) && !Wall->Call<bool>(Open);
     }
+    // 12.00 and later: the server's own hooks re-read the call's FFrame, whose layout changed on 12.10+ (see SDK
+    // Offsets FFrame_*), and a call built here made them fault. The game's original functions read their own
+    // frame, so call those, with the parameters placed by name. Tried in order until the door is open: the
+    // interaction component a real player uses, the library call, the door's own event, then the replicated flag.
+    class BotDoorWall : public AActor { public: DEFINE_BITFIELD_PROP(bDoorOpen); };
+    inline bool CallDoorFunction(Bot& B,AActor* Wall,UObject* On,UFunction* Fn,void (*Original)(UObject*,FFrame&)){
+        static std::unordered_set<UFunction*> Faulted;
+        if(!On || !Fn || Faulted.count(Fn))return false;
+        auto Params=Fn->GetParamsNamed();if(Params.Size<=0 || Params.Size>1024)return false;
+        std::vector<uint8> Data(Params.Size,0);bool HasDoor=false;
+        auto Door=GetFromOffset<UObject*>(Wall,Wall->GetOffset("DoorComponent"));
+        for(auto& Pm:Params.NameOffsetMap){
+            if(Pm.Offset+Pm.ElementSize>Data.size())continue;
+            if(Pm.Name=="InteractType" && Pm.ElementSize==1){Data[Pm.Offset]=1;continue;}
+            if(Pm.ElementSize!=sizeof(void*))continue;
+            void* V=nullptr;
+            if(Pm.Name=="OpenableInterfaceActor" || Pm.Name=="ReceivingActor"){V=Wall;HasDoor=true;}
+            else if(Pm.Name=="OptionalControllerInstigator")V=B.Controller;
+            else if(Pm.Name=="InteractComponent")V=Door;
+            else if(Pm.Name=="InteractingPawn"){V=B.Pawn;HasDoor=true;}
+            *(void**)(Data.data()+Pm.Offset)=V;
+        }
+        if(!HasDoor)return false;
+        auto Hook=Fn->ExecFunction;if(Original)Fn->ExecFunction=Original;
+        const bool Ran=SyndicateSafeProcessEvent(On,Fn,Data.data());
+        Fn->ExecFunction=Hook;
+        if(!Ran){Faulted.insert(Fn);AppendBotLog("door: a game open call faulted and will not be used again\n");}
+        return Ran;
+    }
+    inline const char* OpenDoorNative(Bot& B,AActor* Wall){
+        auto IsOpen=[&]{return Wall->Call<bool>(Wall->GetFunction("IsDoorOpen"));};
+        if(auto Class=FindClass("FortControllerComponent_Interaction"))if(auto Component=B.Controller->GetComponentByClass(Class))
+            if(auto Original=AFortPlayerControllerAthena::ServerAttemptInteract_OG)
+                if(CallDoorFunction(B,Wall,(UObject*)Component,((UObject*)Component)->GetFunction("ServerAttemptInteract"),Original) && IsOpen())return "player interaction";
+        auto Lib=(UObject*)UFortKismetLibrary::GetDefaultObj();
+        if(Lib && UFortKismetLibrary::OpenActor_OG && CallDoorFunction(B,Wall,Lib,Lib->GetFunction("OpenActor"),UFortKismetLibrary::OpenActor_OG) && IsOpen())return "library call";
+        if(CallDoorFunction(B,Wall,Wall,Wall->GetFunction("BlueprintOnInteract"),nullptr) && IsOpen())return "door event";
+        auto Flag=(BotDoorWall*)Wall;auto Rep=Wall->GetFunction("OnRep_bDoorOpen");
+        if(Flag->HasbDoorOpen() && Rep && Rep->GetParamsNamed().Size==0){
+            Flag->bDoorOpen=true;
+            if(!SyndicateSafeProcessEvent(Wall,Rep,nullptr)){Flag->bDoorOpen=false;return nullptr;}
+            Wall->ForceNetUpdate();if(IsOpen())return "door state";
+        }
+        return nullptr;
+    }
     inline bool TryOpenDoor(Bot& B,AActor* Wall,const char* Why){
-        // Chapter 2 Season 2 (12.50): UFortKismetLibrary::OpenActor crashes the match server here - the
-        // OpenActor hook re-reads the call's FFrame, whose layout changed on 12.10+ (see SDK Offsets FFrame_*),
-        // so the bot-built frame is misread and faults. Skip bot door-opening on 12.x until that path is fixed;
-        // a bot that leaves a door shut is far better than a crashed server.
-        if(VersionInfo.FortniteVersion>=12)return false;
         if(!IsClosedDoor(Wall) || DoorWontOpen(Wall))return false;
         auto Open=Wall->GetFunction("IsDoorOpen"),Interact=Wall->GetFunction("BlueprintOnInteract");
         auto Door=GetFromOffset<UObject*>(Wall,Wall->GetOffset("DoorComponent"));
         auto SavedController = B.Pawn->Controller;
         auto SavedPawn = B.Controller->Pawn;
         B.Pawn->Controller = B.Controller; B.Controller->Pawn = B.Pawn;
-        if (auto NativeInteract = B.Controller->GetFunction("ServerAttemptInteract"); NativeInteract && AFortPlayerControllerAthena::ServerAttemptInteract_OG) {
+        const bool Direct=VersionInfo.FortniteVersion>=12;
+        const char* How=Direct?OpenDoorNative(B,Wall):nullptr;
+        if(Direct){static std::unordered_set<std::string> Seen;if(How && Seen.insert(How).second)AppendBotLog((std::string("door: opened through the ")+How+"\n").c_str());}
+        else if (auto NativeInteract = B.Controller->GetFunction("ServerAttemptInteract"); NativeInteract && AFortPlayerControllerAthena::ServerAttemptInteract_OG) {
             auto Hook = NativeInteract->ExecFunction;
             NativeInteract->ExecFunction = AFortPlayerControllerAthena::ServerAttemptInteract_OG;
             B.Controller->Call<void>(NativeInteract, Wall, Door, uint8(1), (UObject*)nullptr);
             NativeInteract->ExecFunction = Hook;
         }
-        if (!Wall->Call<bool>(Open) && Interact) Wall->Call<void>(Interact, B.Pawn);
-        if (!Wall->Call<bool>(Open)) UFortKismetLibrary::OpenActor(Wall, B.Controller, false);
+        if (!Direct && !Wall->Call<bool>(Open) && Interact) Wall->Call<void>(Interact, B.Pawn);
+        if (!Direct && !Wall->Call<bool>(Open)) UFortKismetLibrary::OpenActor(Wall, B.Controller, false);
         B.Controller->Pawn = SavedPawn; B.Pawn->Controller = SavedController;
         if (Wall->Call<bool>(Open)) {
             ++B.DoorsOpened;
@@ -9228,6 +9333,38 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
             return true;
         }
         ++FailedDoorTries[Wall];AppendBotLog("door: interaction did not open door\n");
+        return false;
+    }
+    // Far from every player a bot may not finish off a map piece (ghost walls, see DamageBotBuilding), so one shut
+    // in a room could never get out. There, and only where no player is within 150 m, it is put on the other side.
+    inline bool PlaceUnseen(Bot& B,FVector From,FVector To,float Lift,float Depth,AActor* Through,const char* Why){
+        if(HumanNearPoint(From,15000.0) || HumanNearPoint(To,15000.0))return false;
+        bool Hit=false;FVector Point{},Normal{};AActor* Surface=nullptr;
+        if(Through && (!ProbeGround(B.Pawn,From,To,24,Hit,Point,Normal,nullptr,Through) || Hit))return false; // something else is behind it
+        auto High=To,Low=To;High.Z+=Lift;Low.Z-=Depth;
+        if(!ProbeGround(B.Pawn,High,Low,30,Hit,Point,Normal,&Surface) || !Hit || Normal.Z<.72f)return false;
+        if(Surface){auto N=Surface->Name.ToString()+Surface->Class->Name.ToString();if(N.find("Lava")!=std::string::npos || N.find("lava")!=std::string::npos)return false;}
+        auto Spot=Point;Spot.Z+=95;auto Head=Spot;Head.Z+=60;
+        if(!ProbeGround(B.Pawn,Spot,Head,34,Hit,Point,Normal) || Hit)return false; // no room to stand
+        B.Pawn->K2_SetActorLocation(Spot,false,nullptr,true);
+        if(auto M=(RoamingMovement*)B.Pawn->CharacterMovement)M->StopMovementImmediately();
+        B.GoalWatch.Clear();B.TrapWatch={};B.FrozenTime=0;B.FrozenStage=0;B.FrozenAnchor=Spot;B.NoProgress=0;B.ProgressAnchor=Spot;B.LastPos=Spot;
+        B.EscapeTime=0;B.DetourTime=0;B.HeadingHold=0;B.ProbeTime=0;B.LootEntrance={};B.EntranceAligned=false;B.CrossingEntrance=false;
+        AppendBotLog((std::string("unseen: ")+Why+"\n").c_str());
+        return true;
+    }
+    inline bool SlipPastWall(Bot& B,FVector P,AActor* Wall){
+        double DX=B.Target.X-P.X,DY=B.Target.Y-P.Y,L=(std::max)(1.,sqrt(DX*DX+DY*DY));
+        for(float Step:{200.f,280.f,360.f}){auto To=P;To.X+=float(DX/L*Step);To.Y+=float(DY/L*Step);
+            if(PlaceUnseen(B,P,To,40,260,Wall,"went past a map wall it may not break"))return true;}
+        return false;
+    }
+    inline bool LeaveTrap(Bot& B,FVector P){
+        double DX=B.Target.X-P.X,DY=B.Target.Y-P.Y,L=(std::max)(1.,sqrt(DX*DX+DY*DY));DX/=L;DY/=L;
+        for(float Step:{900.f,1400.f,2000.f,2800.f})for(double Turn:{0.,35.,-35.,75.,-75.,120.,-120.}){
+            const double R=Turn*3.141592653589793/180.;auto To=P;
+            To.X+=float((DX*cos(R)-DY*sin(R))*Step);To.Y+=float((DY*cos(R)+DX*sin(R))*Step);
+            if(PlaceUnseen(B,P,To,350,3500,nullptr,"left a place it was shut in"))return true;}
         return false;
     }
     inline bool HarvestBlockingWall(Bot& B, float DT)
@@ -9261,6 +9398,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         for(auto& Failed:B.Unbreakable)if(Failed.Get()==Obstacle){FinishHarvest(B);return false;}
         auto Wall=(ABuildingSMActor*)Obstacle;
         float Before=Wall->GetHealth();
+        if(!Wall->bPlayerPlaced && Before<=1 && Wall->GetMaxHealth()>1 && SlipPastWall(B,P,Wall)){FinishHarvest(B);return false;}
         if(Before<=1 || Wall->GetMaxHealth()<=1){FinishHarvest(B);return false;}
         // Arena rotation/storm: never stand pickaxing a full-health wall while the zone closes.
         // Own builds are opened at once (edit stand-in); anything sturdier is routed over or around.
@@ -9637,7 +9775,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         B.StormElapsed+=DT;if(B.StormElapsed<1.f)return false;
         float Seconds=B.StormElapsed;B.StormElapsed=0;
         auto GS=(AFortGameStateAthena*)UWorld::GetWorld()->GameState;
-        auto Z=GS && GS->HasSafeZoneIndicator()?(AFortSafeZoneIndicator*)GS->SafeZoneIndicator:nullptr;
+        auto Z=BotStormZone(GS);
         if(!Z || !Z->HasNextRadius() || !Z->HasNextCenter())return false;
         float Radius=Z->NextRadius;auto Center=Z->NextCenter;
         if(!std::isfinite(Radius) || Radius<0 || (Radius==0 && Z->CurrentPhase==0))return false;
@@ -9745,7 +9883,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
 
     inline bool SafeBotDestination(FVector Point) {
         auto W=UWorld::GetWorld();auto GS=W?(AFortGameStateAthena*)W->GameState:nullptr;
-        auto Z=GS && GS->HasSafeZoneIndicator()?(AFortSafeZoneIndicator*)GS->SafeZoneIndicator:nullptr;
+        auto Z=BotStormZone(GS);
         if(!Z || !Z->HasNextCenter() || !Z->HasNextRadius() || !std::isfinite(Z->NextRadius) || Z->NextRadius<100)return true;
         return FlatDistance(Point,Z->NextCenter)<Z->NextRadius*.85;
     }
@@ -9793,7 +9931,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         if(B.ZoneCheck>0){if(B.RotatingToZone)B.Target=B.ZoneDestination;return B.RotatingToZone;}
         B.ZoneCheck=1.f;
         auto GS=(AFortGameStateAthena*)UWorld::GetWorld()->GameState;
-        auto Zone=GS && GS->HasSafeZoneIndicator()?(AFortSafeZoneIndicator*)GS->SafeZoneIndicator:nullptr;
+        auto Zone=BotStormZone(GS);
         if(!Zone || !Zone->HasNextCenter() || !Zone->HasNextRadius()) {B.RotatingToZone=false;B.ZoneUrgent=false;return false;}
         auto Center=Zone->NextCenter;float Radius=Zone->NextRadius;
         if(!std::isfinite(Radius) || Radius<100) {B.RotatingToZone=false;B.ZoneUrgent=false;return false;}
@@ -9864,7 +10002,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         };
         if(!Hidden(P))return false;
         auto GS=(AFortGameStateAthena*)UWorld::GetWorld()->GameState;
-        auto Zone=GS && GS->HasSafeZoneIndicator()?(AFortSafeZoneIndicator*)GS->SafeZoneIndicator:nullptr;
+        auto Zone=BotStormZone(GS);
         if(!Zone || !Zone->HasNextRadius() || !Zone->HasNextCenter())return false;
         float Radius=Zone->NextRadius;if(!std::isfinite(Radius)||Radius<200)return false;
         for(int I=0;I<12;++I) {
@@ -10232,6 +10370,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         }
         if(!HaveSpot && ScenarioDiagnostic()){SpawnLoc.X=17968;SpawnLoc.Y=-13408;SpawnLoc.Z=7501;HaveSpot=true;}
         auto ControllerClass = BotFindObject<UClass>(L"/Game/Athena/Athena_PlayerController.Athena_PlayerController_C");
+        if(!ControllerClass){auto Off=Mode->GetOffset("PlayerControllerClass");if(Off!=uint32(-1))ControllerClass=GetFromOffset<const UClass*>(Mode,Off);}
         // Before the first real join, 1.11 can still have a spectator as DefaultPawnClass.
         auto PawnClass=Mode->DefaultPawnClass;
         if(!PawnClass || PawnClass->GetOffset("CharacterMovement")==uint32(-1) || PawnClass->GetOffset("HealthSet")==uint32(-1))
@@ -10257,7 +10396,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         auto Head = LoadBotAsset(L"/Game/Characters/CharacterParts/Female/Medium/Heads/F_Med_Head1.F_Med_Head1", PartClass);
         auto Body = LoadBotAsset(L"/Game/Characters/CharacterParts/Female/Medium/Bodies/F_Med_Soldier_01.F_Med_Soldier_01", PartClass);
         auto Backpack = LoadBotAsset(L"/Game/Characters/CharacterParts/Backpacks/NoBackpack.NoBackpack", PartClass);
-        if (!Head || !Body)
+        if ((!Head || !Body) && !NewBotSeason())
         {
             char Line[256];
             snprintf(Line, sizeof(Line), "SpawnBot FAIL: Head=%p Body=%p Backpack=%p\n", Head, Body, Backpack);
@@ -10483,8 +10622,8 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         AFortPlayerPawnAthena::RefreshSeasonTwoAppearance(Pawn, State);
         if (VersionInfo.FortniteVersion >= 4.0 && VersionInfo.FortniteVersion < 5.0)
         {
-            Pawn->ServerChoosePart(uint8(0), Head);
-            Pawn->ServerChoosePart(uint8(1), Body);
+            if (Head) Pawn->ServerChoosePart(uint8(0), Head);
+            if (Body) Pawn->ServerChoosePart(uint8(1), Body);
             if (Backpack) Pawn->ServerChoosePart(uint8(3), Backpack);
             Pawn->OnRep_PlayerState();
         }
@@ -12784,11 +12923,12 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
             }
             if (Bot.SafeToMove)
             {
-                if(!Bot.NavigationYawReady){Bot.NavigationYaw=Bot.Pawn->K2_GetActorRotation().Yaw;Bot.NavigationYawReady=true;}
+                // Fresh start, or something else (a fight, a build) was turning the bot in the meantime.
+                if(!Bot.NavigationYawReady || Bot.TurnPending>.4f){Bot.NavigationYaw=Bot.Pawn->K2_GetActorRotation().Yaw;Bot.NavigationYawReady=true;Bot.TurnState.Rate=0;Bot.TurnPending=(std::min)(Bot.TurnPending,1.f/30.f);}
                 float Wanted=atan2(Bot.SafeDirection.Y,Bot.SafeDirection.X)*180.f/3.14159265f;
-                float Turn=fmod(Wanted-Bot.NavigationYaw+540.f,360.f)-180.f;
-                if(Bot.RampPushTime>0)Bot.NavigationYaw=Wanted;
-                else Bot.NavigationYaw+=std::clamp(Turn,-15.f,15.f);
+                if(Bot.RampPushTime>0){Bot.NavigationYaw=Wanted;Bot.TurnState.Rate=0;}
+                else Bot.NavigationYaw=SyndicateMotion::StepYaw(Bot.TurnState,Bot.NavigationYaw,Wanted,Bot.TurnPending);
+                Bot.TurnPending=0;Bot.TurnWanted=Wanted;Bot.TurnActive=Bot.RampPushTime<=0;
                 Rotation.Yaw=Bot.NavigationYaw;
                 if(Bot.Driver)Bot.Driver->SetControlRotation(Rotation);
                 double Angle=Rotation.Yaw*3.14159265/180.;Bot.AppliedMove.X=cos(Angle);Bot.AppliedMove.Y=sin(Angle);Bot.AppliedMove.Z=0;
@@ -12826,7 +12966,31 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
                 if(FlatDistance(Location,Bot.ProgressAnchor)>=500){Bot.ProgressAnchor=Location;Bot.NoProgress=0;}
                 else if(Travelling && !Busy)Bot.NoProgress+=Bot.StuckTime;
                 else Bot.NoProgress=(std::max)(0.f,Bot.NoProgress-Bot.StuckTime*.5f);
-                if(Bot.NoProgress>=6.f && Bot.EscapeTime<=0 && TryTerrainRamp(Bot,Location)) {Bot.NoProgress=0;Bot.ProgressAnchor=Location;}
+                // Walking without getting closer to the goal (round a rock, along a cliff): the test above starts over
+                // every 5 m, so it never saw this. Go around wide, wider and on the other side after each failure.
+                if(LandingTime && Bot.bLanded && Bot.GoalWatch.Update(Location.X,Location.Y,Bot.Target.X,Bot.Target.Y,Bot.StuckTime,Travelling,Busy)){
+                    const int Fails=Bot.GoalWatch.Fails;const double Length=SyndicateMotion::DetourLength(Fails),Side=SyndicateMotion::DetourSide(Fails);
+                    if(auto L=Bot.LootTarget.Get())Bot.FailedLoot.emplace_back(L);
+                    if(auto D=Bot.LootEntrance.Get())Bot.FailedLoot.emplace_back(D);
+                    Bot.LootTarget={};Bot.LootEntrance={};Bot.EntranceAligned=false;Bot.CrossingEntrance=false;
+                    const double GX=Bot.Target.X-Location.X,GY=Bot.Target.Y-Location.Y,GL=(std::max)(1.,sqrt(GX*GX+GY*GY));
+                    bool Found=false;
+                    for(double Turn:{75.,-75.,110.,-110.,150.,-150.}){const double R=Turn*Side*3.141592653589793/180.;
+                        FVector D{};D.X=float((GX*cos(R)-GY*sin(R))/GL);D.Y=float((GY*cos(R)+GX*sin(R))/GL);
+                        if(!WalkableAhead(Bot.Pawn,Location,D,220.f))continue;
+                        Bot.EscapeTarget=Location;Bot.EscapeTarget.X+=D.X*Length;Bot.EscapeTarget.Y+=D.Y*Length;Bot.SafeDirection=D;Found=true;break;}
+                    if(Found){Bot.EscapeTime=SyndicateMotion::DetourSeconds(Length);Bot.CirclingDetour=true;}
+                    else if(TacticalBotSeason())SyndicateUnstick(Bot,Bot.Target,Side>0?70.f:-70.f);
+                    // Third failure for a goal of its own choosing: forget that place for a while.
+                    if(Fails>=3 && !Bot.RotatingToZone && !Bot.ReviveTarget.Get()){
+                        if(Bot.FailedGoals.size()>=8)Bot.FailedGoals.erase(Bot.FailedGoals.begin());
+                        Bot.FailedGoals.push_back({double(Bot.Target.X),double(Bot.Target.Y),double(Bot.Target.Z),TelemetryNow()+45.0});Bot.DirectionTime=0;}
+                    Bot.DetourTime=0;Bot.NoProgress=0;Bot.HeadingHold=0;Bot.ProbeTime=0;Bot.ProgressAnchor=Location;++StatStuck;
+                    char Line[220];snprintf(Line,sizeof(Line),"movement: circling, not getting closer: bot=%s attempt=%d %s %.0f\n",std::string(Bot.DisplayName.begin(),Bot.DisplayName.end()).c_str(),Fails,Found?"wide detour":"no way out, hopping",Length);AppendBotLog(Line);
+                    if(SyndicateTelemetry::Active())SyndicateTelemetry::Emit("bot_stuck",TelemetryNow(),SyndicateTelemetry::Fields().Str("bot","b"+std::to_string(int(&Bot-Bots.data()))).Pos("pos",Location.X,Location.Y,Location.Z)
+                        .Str("poi",TelemetryPoi(Location)).Str("grid",TelemetryGrid(Location)).Str("state",Bot.TelemetryState).Str("recovery","circling_detour").Int("strike",Fails).Num("goalDist",GL));
+                }
+                else if(Bot.NoProgress>=6.f && Bot.EscapeTime<=0 && TryTerrainRamp(Bot,Location)) {Bot.NoProgress=0;Bot.ProgressAnchor=Location;}
                 else if(Bot.NoProgress>=6.f && Bot.EscapeTime<=0) {
                     if(auto L=Bot.LootTarget.Get())Bot.FailedLoot.emplace_back(L);
                     if(auto D=Bot.LootEntrance.Get())Bot.FailedLoot.emplace_back(D);
@@ -13525,10 +13689,9 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
         // of roaming the island. Before the bus (warmup) treat it as phase 2
         // so the bots still spawn and roam the island.
         uint8 Phase = 2;
-        if (GameState && GameState->HasGamePhase())
         {
-            auto P = GameState->GetGamePhase();
-            if (P >= 1 && P <= 6) Phase = P;
+            const int P = BotGamePhase(GameState);
+            if (P >= 1 && P <= 6) Phase = uint8(P);
         }
         if(MatchRosterWorld!=World){MatchRosterWorld=World;MatchStartingPlayers=0;}
         if(GameState)MatchStartingPlayers=(std::max)(MatchStartingPlayers,int(GameState->PlayersLeft));
@@ -14045,7 +14208,7 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
             const int RequiredBots = (std::min)(90, DesiredBotCount());
             const bool HumanReady=HumanPlayerLocation(Human);
             const bool WasCounting=MatchStart.Ends>0;
-            MatchStart.Update(Now,HumanReady && ConnectedHumansReady(),IslandBots>=RequiredBots);
+            MatchStart.Update(Now,(HumanReady && ConnectedHumansReady()) || PopulationDiagnostic(),IslandBots>=RequiredBots); // the test server plays bots only
             const float CountdownEnds=(float)MatchStart.Ends;
             if(!WasCounting && CountdownEnds>0)AppendBotLog("managed match: real player present; 10 second bus countdown\n");
             // Keep the replicated warmup timer waiting until the roster is ready.
@@ -14054,7 +14217,7 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
                 GameState->WarmupCountdownEndTime = CountdownEnds > 0.f ? CountdownEnds : Now + 10.f;
                 if (CountdownEnds > 0.f) GameState->ForceNetUpdate();
             }
-            if (MatchStart.Approved && HumanReady)
+            if (MatchStart.Approved && (HumanReady || PopulationDiagnostic()))
             {
                 BusRequested = true;
                 AppendBotLog("managed match: starting bus after bot countdown\n");
@@ -14065,7 +14228,7 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
                     B.Driver->StopMovement(); B.Controller->Possess(B.Pawn);
                     B.Controller->MyFortPawn = B.Pawn;
                 }
-                UKismetSystemLibrary::ExecuteConsoleCommand(World, FString(L"startaircraft"), nullptr);
+                StartBus(World);
                 return;
             }
         }
@@ -14089,7 +14252,7 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
             if(LateGameDrop() && GameState)LogLateGameStorm((AFortGameStateAthena*)GameState);
             snprintf(Beat, sizeof(Beat), "heartbeat bots=%d/%d phase=%d raw=%d landing=%d starts=%d\n",
                 (int)Bots.size(), DesiredBotCount(), (int)Phase,
-                (GameState && GameState->HasGamePhase()) ? (int)GameState->GetGamePhase() : -1,
+                BotGamePhase(GameState),
                 (int)LandingTime, HasRoamBounds ? (int)StartSpots.size() : 0);
             AppendBotLog(Beat);
         }
@@ -14378,7 +14541,7 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
             // Release trigger effects every server frame, independently of the AI decision budget.
             Bot.BurstTime-=FrameDelta;Bot.RampPushTime=(std::max)(0.f,Bot.RampPushTime-FrameDelta);
             if(Bot.Firing && Bot.BurstTime<=0)StopBotFire(Bot);
-            Bot.DecisionElapsed+=FrameDelta;
+            Bot.DecisionElapsed+=FrameDelta;Bot.TurnPending=(std::min)(1.f,Bot.TurnPending+FrameDelta);
             size_t Index=size_t(&Bot-Bots.data());
             bool Think=(Index+Bots.size()-DecisionStart)%Bots.size()<DecisionCount;
             // Bots fighting a player (or boxing up) decide every tick: no stutter between shots.
@@ -14386,8 +14549,14 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
             if(!Think) {
                 if(Bot.DecisionMove && Bot.SafeToMove && !Bot.Harvesting)
                     Bot.Pawn->AddMovementInput(Bot.AppliedMove,1.f,true);
+                // Keep turning between two decisions, so the turn is smooth and not a series of jerks.
+                if(Bot.TurnActive && Bot.NavigationYawReady && Bot.Driver && Bot.DecisionMove && !Bot.Firing && !Bot.EnemyVisible && !Bot.Harvesting){
+                    Bot.NavigationYaw=SyndicateMotion::StepYaw(Bot.TurnState,Bot.NavigationYaw,Bot.TurnWanted,Bot.TurnPending);Bot.TurnPending=0;
+                    FRotator Face{};Face.Yaw=Bot.NavigationYaw;Bot.Driver->SetControlRotation(Face);
+                }
                 continue;
             }
+            Bot.TurnActive=false;
             DeltaSeconds=Bot.DecisionElapsed;Bot.DecisionElapsed=0;Bot.DecisionMove=false;
             auto Location = Bot.Pawn->K2_GetActorLocation();
             if(!Bot.ExperienceLeg.empty()){
@@ -14702,6 +14871,8 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
             if(Investigating && !Regrouping){Bot.Target=InvestigateGoal;Bot.DirectionTime=2;Looting=true;}
             if(Rotating && !Looting)Bot.Target=Bot.ZoneDestination;
             Looting=Looting || Rotating;
+            if(Bot.EscapeTime<=0)Bot.CirclingDetour=false;
+            else if(Bot.CirclingDetour && FlatDistance(Location,Bot.EscapeTarget)<250){Bot.EscapeTime=0;Bot.CirclingDetour=false;if(!Rotating && !Regrouping)Bot.DirectionTime=0;} // detour done: back to the plan
             if(Bot.EscapeTime>0) {Bot.Target=Bot.EscapeTarget;Looting=true;}
             // Investigation D: reaching here means no higher-priority branch (storm/panic/box/heal/roof/combat/
             // farm) took over this frame, so record the baseline movement reason.
@@ -14789,6 +14960,8 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
                 else Bot.TarpCooldown=.5f;
             }
             if(LandingTime && !Rotating && Bot.RampPushTime>0){Bot.Target=Bot.RampPushTarget;Bot.DirectionTime=3;Looting=true;}
+            if(LandingTime && Bot.bLanded && Bot.TrapWatch.Update(Location.X,Location.Y,DeltaSeconds,FlatDistance(Location,Bot.Target)>700,
+                Fighting || Bot.HoldBoxed || Bot.Pawn->IsDBNO() || Bot.ReviveTarget.Get() || Bot.Heal.Using!=SyndicateSustain::Item::None) && LeaveTrap(Bot,Location)){FinishHarvest(Bot);continue;}
             if (LandingTime && HarvestBlockingWall(Bot,DeltaSeconds)) continue;
             if(Bot.Pursuing) Looting=true;
             UpdateBotNavigation(Bot,DeltaSeconds,LandingTime,Looting);
