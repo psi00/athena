@@ -1,32 +1,28 @@
 # Athena — agents.md
 
-Personal frontend ("Athena") for bot play in old Fortnite builds (Chapter 1 / Chapter 2 seasons),
-replacing **Project Snow**. Athena is a Tauri/Rust launcher driving the Syndicate backend +
-Erbium/Cobalt game-side DLLs. This file is the single source of truth: architecture, build/deploy
-workflow, design process, findings, known issues, roadmap, constraints.
+Open-source frontend ("Athena") for bot play in old Fortnite builds (Chapter 1 / Chapter 2
+seasons). Athena is a Tauri/Rust launcher driving the Syndicate backend + Erbium/Cobalt
+game-side DLLs. This file is the single source of truth: architecture, build/deploy workflow,
+design process, findings, known issues, roadmap, constraints, collaboration rules.
 
 ---
 
 ## 1. Goal and context
 
-- **Project Snow** is what Athena replaces: launcher for old Fortnite builds. Complaints: poor UI,
-  developer attitude, and it's a frontend over already-existing backends (Syndicate, erbium/cobalt
-  style stacks).
-- **Athena** = own launcher frontend + Rust orchestration over the existing stack. Motivation:
-  control over UI, not depending on Snow's release schedule / maintainers. Personal project;
-  constraint is time, not skill.
+- **Athena** = own launcher frontend + Rust orchestration over the existing stack. Built
+  collaboratively; the constraint is time, not skill.
 - **Decision (settled):** Athena = Tauri/Rust launcher driving the **Syndicate backend** + the
-  local `Erbium.dll` / `cobalt.dll` / Syndicate client mods. No Snow exe, no exe patching, no
-  snow-relay. Modern target: **all Chapter 1 / 2 builds**, no hardcoded 10.40 offset fallbacks
-  (owner, m00099-era; confirmed when auditing ErbiumClient).
-- **Personal use only, no distribution** (owner, m00124) — GPL-3.0 upstreams (Lawin/Erbium) are
-  fine as-is. Revisit licensing only if distribution becomes a goal.
+  local `Erbium.dll` / `cobalt.dll` / Syndicate client mods. No external launcher exe, no exe
+  patching, no relay. Modern target: **all Chapter 1 / 2 builds**, no hardcoded 10.40 offset
+  fallbacks (owner, m00099-era; confirmed when auditing ErbiumClient).
+- **Open-source project** — keep GPL-3.0 upstream licenses and notices intact (Lawin/Erbium are
+  GPL-3.0; Cobalt is BSD-3-Clause).
 
 ## 2. Repo layout (current)
 
 ```
-project-athena/
-  agents.md
+project-icicle/
+  AGENTS.md
   src/
     launcher/              Rust/Tauri v2 app (package `athena`)
       src/main.rs          ~2,000-line single file: config, inject module, process
@@ -53,7 +49,7 @@ project-athena/
       SyndicateMenu/       SyndicateMenu.vcxproj -> SyndicateMenu.dll
   runtime/                 self-contained Syndicate runtime (gitignored): backend src,
                            Matchmaker, node_modules, MongoDB, Server state/lockers/Database,
-                           tokens.json, jwt.secret, DLL payloads. Moved from SnowLauncherB6.
+                           tokens.json, jwt.secret, DLL payloads.
   dev/
     Athena.exe             deployed launcher binary (copied from src/launcher/target)
     dlls/                  runtime DLLs injected by the launcher (source of truth for run)
@@ -70,8 +66,7 @@ Runtime paths outside the repo (defaults in `Config`):
   `matchmaker-stdout.log`, `mongod-stdout.log`. Per-session dirs: `Logs\<unix>-<hex>/` with
   `host.log` / `host-<N>.log`, `client.log`.
 - `<project>\runtime` — Syndicate backend runtime (`runtime_dir`); mongod dbpath
-  `<project>\runtime\Server\Database` (moved here from the old SnowLauncherB6 runtime and
-  `%LOCALAPPDATA%\SyndicateLauncher\SyndicateDatabase`, profiles intact).
+  `<project>\runtime\Server\Database`.
 - `C:\Users\James\Games` — builds dir; `Fortnite-<version>\...` folders (1.8.2 and 10.40 on disk).
 - `Runtime\Server\` — launcher↔backend↔host state: `active-build.json`, `ready.pid`,
   `restart.request`, `server.json`, `locker\`.
@@ -165,7 +160,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 2. `ensure_services`: `mongod` 27028 (`Runtime\Dependencies\MongoDB\mongod.exe`), `node src/index.js`
    backend on 3551 (env `PORT=3551 XMPP_PORT=70 MONGO_URI=mongodb://127.0.0.1:27028/project_tilted
    MATCHMAKER_IP=127.0.0.1:6969 GAMESERVER_IP=127.0.0.1:7777 MAIN_SEASON=<n> EVENT_TYPE=Arena
-   BACKEND_NAME=Syndicate` + loopback `NO_PROXY`; proxies removed; `SNOW_DISCORD_AUTH` unset),
+   BACKEND_NAME=Syndicate` + loopback `NO_PROXY`; proxies removed; legacy Discord-auth env unset),
    `node Matchmaker/index.js` on 6969. Starting only happens for ports not already listening.
 3. `POST /launcher/quick {username, remember:true}` → session `token` (creates new player);
    `POST /launcher/exchange` (Bearer token) → `{code}`.
@@ -242,8 +237,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
     (SyndicateConsoleRecovery / Syndicate1040); `SyndicatePadAssist.vcxproj`;
     `game-server/SyndicateStudio/SyndicateStudio.vcxproj`.
   - Cobalt: `src/cobalt/Cobalt.sln` (Release x64) → `cobalt.dll`.
-- **Runtime patches**: the live backend is `<project>\runtime` (gitignored, self-contained; moved
-  out of SnowLauncherB6). It has `.athena-backup` files and a keep-alive patch
+- **Runtime patches**: the live backend is `<project>\runtime` (gitignored, self-contained). It has `.athena-backup` files and a keep-alive patch
   (`src/index.js:168-169` `httpServer.keepAliveTimeout = 120000; httpServer.headersTimeout = 121000;`
   — fixes 5s Node keep-alive closing pooled libcurl connections → `ECONNRESET` on
   `profileToken/verify` → stuck QoS). The repo copy `src/syndicate/SyndicateClassic/backend/src/index.js`
@@ -251,9 +245,23 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - **Runtime test**: `dev/Athena.exe --launch <username>` headless. Logs at
   `%APPDATA%\Athena\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
 - **Bisect env**: `ATHENA_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
-- **Git workflow**: commit and push changes as they occur — do not leave work uncommitted. Use a
-  short one-sentence commit message in the imperative mood, keep each commit to one logical
-  change, and push to `origin main` after every commit.
+- **GitHub workflow**: `main` is shared — treat it as protected, no direct pushes.
+  - Branch per change: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `refactor/<slug>` or
+    `chore/<slug>`. Keep branches short-lived and focused on one logical change.
+  - Commit subject: short imperative sentence (<=72 chars), no "wip"/"fix stuff"; put the why in
+    the body when useful. Rebase/fixup local commits before pushing a shared branch; never
+    rewrite `main` history or force-push a branch someone else is using without coordinating.
+  - Open a pull request for every change (draft for work-in-progress); include what changed, why,
+    and how it was tested. Keep PRs small; link issues; request review from an owner/collaborator.
+  - Merge only after approval and green checks (when CI exists); resolve review comments, then
+    squash-merge (or owner's chosen strategy) and delete the branch afterwards.
+  - Before pushing/merging: `git fetch origin`, rebase onto `origin/main`, rebuild/test affected
+    components, and check `git diff` for unrelated changes. Never commit ignored/generated files
+    (`runtime/`, `dev/`, `target/`, logs, local config, secrets).
+  - AI agents follow the same rules: work on a branch, open/update a PR, don't push or force-push
+    `main`, don't delete another collaborator's branch, and report the branch/PR in the final note.
+  - Every merge/push to `main` triggers `.github/workflows/release.yml` and publishes the next
+    `prerelease-<run_number>`; only merge when `main` is ready for testers.
 
 ## 5. Design / prototyping workflow
 
@@ -300,16 +308,15 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 
 - Launch-arg settings: difficulty, bots min/max, edit-on-release, FOV (client-side, not backend).
 - Backend extras: `/launcher/extras/set` handles exactly two switches — `vbuckOverload` and
-  `freeShop` (stored on `profiles.common_core.stats.attributes.snow_vbuck_overload` /
-  `snow_free_shop`).
-- The three Snow gameplay toggles (New healing mechanics / Double Pump / Glider Redeploy) are not
-  in the backend, have no launch arg, and were dead UI — **dropped** (decision: never ship dead
-  toggles; revisit only if a build actually implements them).
+  `freeShop` (stored as legacy boolean attributes on `profiles.common_core.stats.attributes`).
+- The three legacy gameplay toggles (New healing mechanics / Double Pump / Glider Redeploy) are
+  not in the backend, have no launch arg, and were dead UI — **dropped** (decision: never ship
+  dead toggles; revisit only if a build actually implements them).
 
 ### 6.3 Discord auth
 
-- No Discord auth whatsoever (owner m00099): backend-level bypass via `SNOW_DISCORD_AUTH` unset;
-  Athena is its own launcher so no TesterGate, no snow-relay, no UI/gate.
+- No Discord auth whatsoever (owner m00099): backend-level bypass via the legacy auth env unset;
+  Athena is its own launcher so no TesterGate, no relay, no UI/gate.
 
 ### 6.4 Avatars
 
@@ -326,7 +333,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 | **Erbium** (plooshi/Erbium) | C++ universal gameserver | GPL-3.0 | `src/erbium`, `src/syndicate/.../game-server/Erbium` |
 | **Cobalt** (Milxnor/Cobalt) | C++ universal SSL bypass | BSD-3-Clause | `src/cobalt` |
 | **Sinum** (projectnovafn/Sinum) | C redirector | NOASSERTION | not visible |
-| **Syndicate/Snow** | orchestration + matchmaker + launcher backend | MIT (Lawin-derived GPL) | `Runtime/`, `src/syndicate` |
+| **Syndicate** | orchestration + matchmaker + launcher backend | MIT (Lawin-derived GPL) | `Runtime/`, `src/syndicate` |
 
 ### 6.6 Builds & downloads
 
@@ -407,7 +414,7 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
   and Play state tracks live `owned`; `create_player` calls `/launcher/quick` and refreshes;
   `players` returns `[]` when backend is down + explicit `start_services`; single-instance port
   49731; config/wordmark renamed to Athena. Runtime moved into `<project>\runtime` (with MongoDB
-  dbpath `<project>\runtime\Server\Database`) — no SnowLauncherB6 dependency.
+  dbpath `<project>\runtime\Server\Database`) — no external runtime dependency.
 
 ## 8. Open items / unresolved
 
@@ -513,7 +520,7 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
       rebuilding the backend/launcher).
 - [x] Initialise the Git repository and push to https://github.com/psi00/athena.
 - [ ] Fix/implement reset on release properly.
-- [ ] Proper FOV scalar (ADS also scales) instead of the broken Snow one.
+- [ ] Proper FOV scalar (ADS also scales) instead of the broken legacy one.
 - [ ] Builder Pro + custom controller binds on old versions (test 1.8.2; Builder Pro pre-season
       to C1S4, custom controller binds believed S7 — verify).
 - [ ] **LTMs (per-build)** — LTM playlists are assets inside each build's paks; per-version
@@ -543,7 +550,7 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
   prerelease update check (`psi00/athena`, when `auto_update` is on). Stats stored locally;
   fortnite.gg / Fortnite Tracker are design references only. No Discord auth. (rebootfn download
   links only via user-clicked `open_url`.)
-- **Personal use only, no distribution**.
+- **Open-source**: keep upstream license notices intact and don't commit secrets/tokens.
 - Gameplay/config settings are launch args, not backend calls; the two real backend extras go via
   `/launcher/extras/set`.
 - Do not ship dead toggles — drop the three unwired gameplay extras; wire a toggle only when a
