@@ -53,7 +53,7 @@ struct Config {
     cached_players: Vec<String>,
 }
 
-fn default_runtime_dir() -> String {
+fn runtime_candidate_dirs() -> Vec<PathBuf> {
     let exe = exe_dir();
     let mut candidates = Vec::new();
     if !exe.as_os_str().is_empty() {
@@ -70,8 +70,82 @@ fn default_runtime_dir() -> String {
     }
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd.join("runtime"));
+        candidates.push(cwd.join("..").join("runtime"));
     }
-    for c in candidates {
+    candidates
+}
+
+fn find_file_recursive(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
+    if depth == 0 || !dir.is_dir() { return None; }
+    let direct = dir.join(name);
+    if direct.is_file() { return Some(direct); }
+    if let Ok(rd) = fs::read_dir(dir) {
+        for e in rd.flatten() {
+            if let Ok(ft) = e.file_type() {
+                if ft.is_dir() {
+                    if let Some(found) = find_file_recursive(&e.path(), name, depth - 1) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_mongod_in_runtime(rt: &Path) -> Option<PathBuf> {
+    let direct = [
+        rt.join("Dependencies").join("MongoDB").join("mongod.exe"),
+        rt.join("Dependencies").join("MongoDB").join("v9").join("mongod.exe"),
+        rt.join("Dependencies").join("MongoDB").join("v8").join("mongod.exe"),
+        rt.join("Dependencies").join("MongoDB").join("bin").join("mongod.exe"),
+        rt.join("Dependencies").join("mongod.exe"),
+        rt.join("mongod.exe"),
+    ];
+    for p in direct {
+        if p.is_file() { return Some(p); }
+    }
+    let deps = rt.join("Dependencies");
+    if let Some(p) = find_file_recursive(&deps, "mongod.exe", 4) { return Some(p); }
+    find_file_recursive(rt, "mongod.exe", 3)
+}
+
+fn find_mongod(cfg: &Config) -> Option<PathBuf> {
+    let rt = PathBuf::from(&cfg.runtime_dir);
+    if let Some(p) = find_mongod_in_runtime(&rt) { return Some(p); }
+    for c in runtime_candidate_dirs() {
+        if c != rt {
+            if let Some(p) = find_mongod_in_runtime(&c) { return Some(p); }
+        }
+    }
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let p = dir.join("mongod.exe");
+            if p.is_file() { return Some(p); }
+        }
+    }
+    for base in [r"C:\Program Files\MongoDB\Server", r"C:\Program Files\MongoDB"] {
+        let b = Path::new(base);
+        if let Ok(rd) = fs::read_dir(b) {
+            for e in rd.flatten() {
+                let p = e.path().join("bin").join("mongod.exe");
+                if p.is_file() { return Some(p); }
+                if let Some(p) = find_file_recursive(&e.path(), "mongod.exe", 3) { return Some(p); }
+            }
+        }
+    }
+    None
+}
+
+fn default_runtime_dir() -> String {
+    let exe = exe_dir();
+    let candidates = runtime_candidate_dirs();
+    for c in &candidates {
+        if c.is_dir() && c.join("Server").is_dir() && find_mongod_in_runtime(c).is_some() {
+            return c.display().to_string();
+        }
+    }
+    for c in &candidates {
         if c.is_dir() && c.join("Server").is_dir() {
             return c.display().to_string();
         }
@@ -162,8 +236,11 @@ fn load_config() -> Config {
         .unwrap_or_default();
     // Migrate old hardcoded paths from another machine/user (e.g. a copied dev config).
     let p = Path::new(&cfg.runtime_dir);
-    if cfg.runtime_dir.trim().is_empty() || !p.join("Server").is_dir() {
-        cfg.runtime_dir = default_runtime_dir();
+    if cfg.runtime_dir.trim().is_empty() || !p.join("Server").is_dir() || find_mongod_in_runtime(p).is_none() {
+        let preferred = default_runtime_dir();
+        if find_mongod_in_runtime(Path::new(&preferred)).is_some() || cfg.runtime_dir.trim().is_empty() || !p.join("Server").is_dir() {
+            cfg.runtime_dir = preferred;
+        }
     }
     if cfg.users_dir.trim().is_empty() || !Path::new(&cfg.users_dir).is_dir() {
         cfg.users_dir = default_users_dir(&cfg.runtime_dir);
@@ -875,13 +952,16 @@ fn ensure_mongo(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(), S
         .join("Server")
         .join("Database");
     fs::create_dir_all(&db_dir).map_err(|e| format!("cannot create {}: {e}", db_dir.display()))?;
-    let mongod = PathBuf::from(&cfg.runtime_dir)
-        .join("Dependencies")
-        .join("MongoDB")
-        .join("mongod.exe");
-    if !mongod.exists() {
-        return Err(format!("mongod.exe not found: {}", mongod.display()));
-    }
+    let mongod = match find_mongod(cfg) {
+        Some(p) => p,
+        None => {
+            let expected = PathBuf::from(&cfg.runtime_dir)
+                .join("Dependencies")
+                .join("MongoDB")
+                .join("mongod.exe");
+            return Err(format!("mongod.exe not found in runtime ({}) - put the runtime folder next to Athena.exe or set runtime_dir in Settings > Advanced", expected.display()));
+        }
+    };
     let log = db_dir.join("mongodb.log");
     let mut cmd = Command::new(&mongod);
     cmd.arg("--dbpath").arg(&db_dir)
