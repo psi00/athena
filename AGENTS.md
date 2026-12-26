@@ -51,6 +51,9 @@ project-athena/
       ServerAndConsole/    Legacy `10.40.vcxproj` -> SyndicateConsoleRecovery.dll /
                            Syndicate1040.dll; includes SyndicatePadAssist.vcxproj
       SyndicateMenu/       SyndicateMenu.vcxproj -> SyndicateMenu.dll
+  runtime/                 self-contained Syndicate runtime (gitignored): backend src,
+                           Matchmaker, node_modules, MongoDB, Server state/lockers/Database,
+                           tokens.json, jwt.secret, DLL payloads. Moved from SnowLauncherB6.
   dev/
     Athena.exe             deployed launcher binary (copied from src/launcher/target)
     dlls/                  runtime DLLs injected by the launcher (source of truth for run)
@@ -66,9 +69,9 @@ Runtime paths outside the repo (defaults in `Config`):
   Per-child stdio: `game-stdout.log`, `host-stdout.log`, `backend-stdout.log`,
   `matchmaker-stdout.log`, `mongod-stdout.log`. Per-session dirs: `Logs\<unix>-<hex>/` with
   `host.log` / `host-<N>.log`, `client.log`.
-- `C:\Users\James\Apps\SnowLauncherB6\Runtime` — Syndicate backend runtime (`runtime_dir`);
-  mongod dbpath `%LOCALAPPDATA%\SyndicateLauncher\SyndicateDatabase` (kept so existing profiles
-  are not orphaned).
+- `<project>\runtime` — Syndicate backend runtime (`runtime_dir`); mongod dbpath
+  `<project>\runtime\Server\Database` (moved here from the old SnowLauncherB6 runtime and
+  `%LOCALAPPDATA%\SyndicateLauncher\SyndicateDatabase`, profiles intact).
 - `C:\Users\James\Games` — builds dir; `Fortnite-<version>\...` folders (1.8.2 and 10.40 on disk).
 - `Runtime\Server\` — launcher↔backend↔host state: `active-build.json`, `ready.pid`,
   `restart.request`, `server.json`, `locker\`.
@@ -239,12 +242,12 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
     (SyndicateConsoleRecovery / Syndicate1040); `SyndicatePadAssist.vcxproj`;
     `game-server/SyndicateStudio/SyndicateStudio.vcxproj`.
   - Cobalt: `src/cobalt/Cobalt.sln` (Release x64) → `cobalt.dll`.
-- **Runtime patches**: the live backend is `C:\Users\James\Apps\SnowLauncherB6\Runtime`. It has an
-  `.athena-backup` and a keep-alive patch (`src/index.js:168-169`
-  `httpServer.keepAliveTimeout = 120000; httpServer.headersTimeout = 121000;` — fixes 5s Node
-  keep-alive closing pooled libcurl connections → `ECONNRESET` on `profileToken/verify` →
-  stuck QoS). The repo copy `src/syndicate/SyndicateClassic/backend/src/index.js` differs (older,
-  lacks `proxyLobby`) and is NOT patched with that fix.
+- **Runtime patches**: the live backend is `<project>\runtime` (gitignored, self-contained; moved
+  out of SnowLauncherB6). It has `.athena-backup` files and a keep-alive patch
+  (`src/index.js:168-169` `httpServer.keepAliveTimeout = 120000; httpServer.headersTimeout = 121000;`
+  — fixes 5s Node keep-alive closing pooled libcurl connections → `ECONNRESET` on
+  `profileToken/verify` → stuck QoS). The repo copy `src/syndicate/SyndicateClassic/backend/src/index.js`
+  differs (older, lacks `proxyLobby`); keep patches in sync there too when touching backend code.
 - **Runtime test**: `dev/Athena.exe --launch <username>` headless. Logs at
   `%APPDATA%\Athena\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
 - **Bisect env**: `ATHENA_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
@@ -403,18 +406,11 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - **Founding-foundation fixes (m00150)**: client gets `-UserDir`; `status` prunes exited children
   and Play state tracks live `owned`; `create_player` calls `/launcher/quick` and refreshes;
   `players` returns `[]` when backend is down + explicit `start_services`; single-instance port
-  49731; config/wordmark renamed to Athena (mongo dbpath kept).
+  49731; config/wordmark renamed to Athena. Runtime moved into `<project>\runtime` (with MongoDB
+  dbpath `<project>\runtime\Server\Database`) — no SnowLauncherB6 dependency.
 
 ## 8. Open items / unresolved
 
-- **Runtime still lives in SnowLauncherB6, should be an icicle runtime** (owner m00145): live
-  `runtime_dir` / `users_dir` point at `C:\Users\James\Apps\SnowLauncherB6\Runtime`
-  (`Config::default` in `src/launcher/src/main.rs:59,62`, frontend mock `src/frontend/app.js:5,8`,
-  `%APPDATA%\Athena\config.json`). Wanted: run everything out of a self-contained runtime inside
-  this project (`src/syndicate/SyndicateClassic/backend` is the repo copy but lacks
-  `node_modules`, `Dependencies/MongoDB`, `Server/` state, `tokens.json`, `jwt.secret`, the LTM
-  images, and the `src/index.js` keep-alive patch (keepAliveTimeout=120000/headersTimeout=121000)
-  that only exists in the SnowLauncherB6 copy). Do NOT switch yet — owner was mid-launch.
 - **10.40 LTM tiles: client only renders 4 hardcoded playlist names** — on 10.40 the Playlist
   Select modal shows exactly Playground, Solid Gold, 50v50, One Shot and drops every other CMS
   `playlistinformation.playlist_info.playlists` entry, no matter the fields. Measured: serving

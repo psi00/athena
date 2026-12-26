@@ -56,10 +56,10 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            runtime_dir: r"C:\Users\James\Apps\SnowLauncherB6\Runtime".into(),
+            runtime_dir: r"C:\Users\James\Projects\project-icicle\runtime".into(),
             game_dir: r"C:\Users\James\Games\Fortnite-10.40\windows-10.40\10.40".into(),
             node_exe: "node.exe".into(),
-            users_dir: r"C:\Users\James\Apps\SnowLauncherB6\Runtime\Server\UserData".into(),
+            users_dir: r"C:\Users\James\Projects\project-icicle\runtime\Server\UserData".into(),
             logs_dir: r"C:\Users\James\AppData\Roaming\Athena\Logs".into(),
             mongo_port: 27028,
             backend_port: 3551,
@@ -802,9 +802,9 @@ fn ensure_mongo(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(), S
         log_line(app, format!("mongodb already listening on {}", cfg.mongo_port));
         return Ok(());
     }
-    let db_dir = PathBuf::from(local_appdata())
-        .join("SyndicateLauncher")
-        .join("SyndicateDatabase");
+    let db_dir = PathBuf::from(&cfg.runtime_dir)
+        .join("Server")
+        .join("Database");
     fs::create_dir_all(&db_dir).map_err(|e| e.to_string())?;
     let mongod = PathBuf::from(&cfg.runtime_dir)
         .join("Dependencies")

@@ -2,10 +2,10 @@ const TAURI = window.__TAURI__;
 
 // Tiny mock so the ui can be opened directly in a browser for styling work.
 const mockCfg = {
-  runtime_dir: "C:\\Users\\James\\Apps\\SnowLauncherB6\\Runtime",
+  runtime_dir: "C:\\Users\\James\\Projects\\project-icicle\\runtime",
   game_dir: "C:\\Users\\James\\Games\\Fortnite-10.40\\windows-10.40\\10.40",
   node_exe: "node.exe",
-  users_dir: "C:\\Users\\James\\Apps\\SnowLauncherB6\\Runtime\\Server\\UserData",
+  users_dir: "C:\\Users\\James\\Projects\\project-icicle\\runtime\\Server\\UserData",
   logs_dir: "C:\\Users\\James\\AppData\\Roaming\\Athena\\Logs",
   mongo_port: 27028,
   backend_port: 3551,
