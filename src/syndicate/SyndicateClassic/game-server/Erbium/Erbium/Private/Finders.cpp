@@ -1502,7 +1502,7 @@ uint64 FindReservationValidate()
     for (int i = 1; i < 0x400; i++)
     {
         auto p = (uint8_t*)(sRef - i);
-        if ((p[0] == 0x48 && p[1] == 0x89 && (p[2] == 0x5C || p[2] == 0x6C || p[2] == 0x74)) ||
+        if ((p[0] == 0x48 && p[1] == 0x89 && p[2] == 0x5C) ||
             (p[0] == 0x40 && (p[1] == 0x53 || p[1] == 0x55 || p[1] == 0x57)) ||
             (p[0] == 0x48 && p[1] == 0x8B && p[2] == 0xC4))
             return (uint64_t)p;

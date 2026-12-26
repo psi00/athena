@@ -487,7 +487,7 @@ void Main()
     if (GameSessionPatch)
         Utils::Patch<uint8_t>(GameSessionPatch, 0x85);
 
-    for (int Ref = 0; Ref < 2; Ref++)
+    for (int Ref = 0; Ref < 3; Ref++)
     {
         auto LevelVisibilityValidate = FindLevelVisibilityValidate(Ref);
         if (!LevelVisibilityValidate) continue;
