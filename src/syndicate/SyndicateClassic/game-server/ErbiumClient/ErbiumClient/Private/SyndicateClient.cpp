@@ -154,10 +154,14 @@ namespace {
     // Local\TiltedClientState_<pid>: LONG 0 = 1 while a building piece is in hand and turbo build is on,
     // LONG 1 = 1 while the edit tool is in hand and edit on release is on (controller edit on release),
     // LONG 2 = completed TurboScan pass counter (PadAssist waits for a fresh pass before its confirm tap).
+    // LONG 3 = 1 when the game's own EditConfirmOnRelease setting is enabled, so PadAssist must not send
+    // a second synthetic edit-button tap after a release (that tap lands outside edit as Switch Mode and
+    // toggles the held piece between blueprint and pickaxe).
     volatile LONG* SharedBuildMode = nullptr;
     // Counts finished TurboScan passes, so edit on release and PadAssist can tell a fresh InEditTool reading
     // from a stale one (the scan runs on the game thread; a hitch can leave InEditTool a few frames behind).
     volatile LONG ScanSeq = 0;
+    volatile LONG NativeConfirmOn = 0;
     void PublishBuildMode(LONG Value, LONG Editing = 0) {
         if (!SharedBuildMode) {
             wchar_t Name[64]; swprintf_s(Name, L"Local\\TiltedClientState_%lu", GetCurrentProcessId());
@@ -166,7 +170,28 @@ namespace {
         }
         if (SharedBuildMode) { InterlockedExchange(SharedBuildMode, Value); InterlockedExchange(SharedBuildMode + 1, Editing); }
     }
-    void PublishScanGen() { if (SharedBuildMode) InterlockedExchange(SharedBuildMode + 2, ScanSeq); }
+    void PublishScanGen() {
+        if (!SharedBuildMode) return;
+        InterlockedExchange(SharedBuildMode + 2, ScanSeq);
+        InterlockedExchange(SharedBuildMode + 3, NativeConfirmOn);
+    }
+    // Query UFortLocalPlayer::GetClientSettings()->GetEditConfirmOnReleaseEnabled(). The game's
+    // native setting is enabled on 10.40 by -SyndicateEditOnRelease=1 and may also be saved true
+    // in the profile on newer builds; either way releasing edit/select already confirms natively.
+    void UpdateNativeConfirmOn(UObject* Local) {
+        if (!Local) return;
+        static UObject* LastLocal = nullptr;
+        static ULONGLONG NextCheck = 0;
+        const ULONGLONG Now = GetTickCount64();
+        if (Local == LastLocal && Now < NextCheck) return;
+        LastLocal = Local; NextCheck = Now + 500;
+        bool On = false;
+        if (auto FnGetSettings = Local->GetFunction("GetClientSettings"))
+            if (auto Settings = Local->Call<UObject*>(FnGetSettings))
+                if (auto FnGet = Settings->GetFunction("GetEditConfirmOnReleaseEnabled"))
+                    On = Settings->Call<bool>(FnGet);
+        InterlockedExchange(&NativeConfirmOn, On ? 1 : 0);
+    }
     // The local player's pawn (game thread), or null.
     UObject* LocalPawn() {
         auto World = UWorld::GetWorld();
@@ -212,6 +237,7 @@ namespace {
         auto World = UWorld::GetWorld();
         auto Instance = World ? World->OwningGameInstance : nullptr;
         if (Instance) for (auto Player : Instance->LocalPlayers) {
+            if (Player) UpdateNativeConfirmOn((UObject*)Player);
             auto PC = Player ? (UObject*)Player->PlayerController : nullptr;
             if (!PC) continue;
             if (PcPawn == -2) { PcPawn = int32(PC->GetOffset("AcknowledgedPawn")); if (PcPawn < 0) PcPawn = int32(PC->GetOffset("Pawn")); }
