@@ -256,6 +256,31 @@ namespace {
                         // never engaged there. The edit tool is excluded below.
                         Build = Item.find("BuildingItemData") != std::string::npos;
                         Edit = Item.find("EditTool") != std::string::npos;
+                        if (Edit)
+                        {
+                            // The edit tool actor stays in hand for a beat after a confirm/kill while
+                            // the weapon swap catches up. bEditConfirmed is set immediately when the
+                            // edit is confirmed, and EditActor clears when the edit session ends; use
+                            // them so PadAssist never sends a second confirm into an already-closed
+                            // edit (B outside edit is Switch Mode and toggles blueprint/pickaxe).
+                            const auto ConfirmOff = Weapon->GetOffset("bEditConfirmed");
+                            if (ConfirmOff != uint32(-1) && GetFromOffset<uint8>(Weapon, ConfirmOff) != 0)
+                                Edit = false;
+                            uint32 ActorOff = uint32(-1);
+                            if (Edit)
+                            {
+                                ActorOff = Weapon->GetOffset("EditActor");
+                                if (ActorOff != uint32(-1) && !GetFromOffset<UObject*>(Weapon, ActorOff))
+                                    Edit = false;
+                            }
+                            static int EditProbeLogs = 0;
+                            if (EditProbeLogs < 2)
+                            {
+                                ++EditProbeLogs;
+                                char Line[128]; snprintf(Line, sizeof(Line), "edit state probe: confirmOff=%d actorOff=%d active=%d",
+                                    (int)ConfirmOff, (int)ActorOff, Edit ? 1 : 0); Log(Line);
+                            }
+                        }
                         static std::string LastItem;
                         static int HoldLogs = 0; // only the first few: they used to fill the whole log (it stops at 200 lines)
                         if (Item != LastItem && HoldLogs < 15) { ++HoldLogs; LastItem = Item; char Line[160]; snprintf(Line, sizeof(Line), "holding %s (%s)", Item.c_str(), Build ? "building piece" : Edit ? "edit tool" : "not a building piece"); Log(Line); }
