@@ -12,6 +12,51 @@ void SyndicateRecordStatText(AActor* PlayerController, long long StatEvent, int3
 #include "../../Erbium/Public/Configuration.h"
 
 
+static bool SyndicateSetBuildingHealth(ABuildingSMActor* Wall, float Value)
+{
+	if (!Wall || Wall->bActorIsBeingDestroyed) return false;
+	auto O = Wall->GetOffset("BuildingAttributeSet");
+	auto Set = O == uint32(-1) ? nullptr : GetFromOffset<UObject*>(Wall, O);
+	auto Type = FindStruct("FortGameplayAttributeData");
+	if (!Set || !Type || !std::isfinite(Value)) return false;
+	auto Prop = Set->GetProperty("Health");
+	auto Off = Set->GetOffset("Health");
+	if (!Prop || Off == uint32(-1)) return false;
+	auto Size = GetFromOffset<uint32>(Prop, Offsets::ElementSize);
+	for (auto Name : { "BaseValue", "CurrentValue", "UnclampedBaseValue", "UnclampedCurrentValue" })
+	{
+		auto F = Type->GetOffset(Name);
+		if (F != uint32(-1) && F + 4 <= Size) memcpy((uint8*)Set + Off + F, &Value, 4);
+	}
+	if (auto Rep = Set->GetFunction("OnRep_Health"))
+	{
+		auto RSize = Rep->GetParamsNamed().Size;
+		if (RSize == 0) Set->ProcessEvent(Rep, nullptr);
+		else { std::vector<uint8> Params(RSize, 0); Set->ProcessEvent(Rep, Params.data()); }
+	}
+	Wall->ForceNetUpdate();
+	return true;
+}
+
+static void SyndicateFireBuildingEvent(ABuildingSMActor* Wall, const char* EventName, float Damage, AActor* DamageCauser, AActor* InstigatedBy, __int64 HitInfo, __int64 EffectContext)
+{
+	auto Event = Wall ? Wall->GetFunction(EventName) : nullptr;
+	if (!Event) return;
+	auto Params = Event->GetParamsNamed();
+	std::vector<uint8> Data(Params.Size, 0);
+	for (auto& P : Params.NameOffsetMap)
+	{
+		if (P.Offset + P.ElementSize > Data.size()) continue;
+		auto D = Data.data() + P.Offset;
+		if (P.Name == "Damage") memcpy(D, &Damage, (std::min)(P.ElementSize, (uint32)4));
+		else if (P.Name == "DamageCauser") memcpy(D, &DamageCauser, (std::min)(P.ElementSize, (uint32)sizeof(void*)));
+		else if (P.Name == "InstigatedBy") memcpy(D, &InstigatedBy, (std::min)(P.ElementSize, (uint32)sizeof(void*)));
+		else if (P.Name == "HitInfo" && HitInfo) memcpy(D, (const void*)HitInfo, (std::min)(P.ElementSize, (uint32)0x100));
+		else if (P.Name == "EffectContext" && EffectContext) memcpy(D, (const void*)EffectContext, (std::min)(P.ElementSize, (uint32)16));
+	}
+	Wall->ProcessEvent(Event, Data.data());
+}
+
 void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGameplayTagContainer DamageTags, FVector Momentum, __int64 HitInfo, AActor* InstigatedBy, AActor* DamageCauser, __int64 EffectContext)
 {
 	if (VersionInfo.FortniteVersion >= 13.f)
@@ -32,16 +77,41 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 			printf("%s", L); fflush(stdout);
 		}
 	}
+	const float HealthBeforeOG = (Actor && !Actor->bActorIsBeingDestroyed) ? Actor->GetHealth() : -1.f;
+	auto ForwardOG = [&]() {
+		OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
+		if (VersionInfo.FortniteVersion >= 13.f && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f && HealthBeforeOG > 1.f)
+		{
+			const float After = Actor->GetHealth();
+			if (std::isfinite(After) && After >= HealthBeforeOG - .01f)
+			{
+				bool CanDamage = true;
+				if (auto Prop = Actor->GetProperty("bCanBeDamaged"))
+				{
+					auto O = Actor->GetOffset("bCanBeDamaged");
+					if (O != uint32(-1) && !(GetFromOffset<uint8>(Actor, O) & Prop->GetFieldMask())) CanDamage = false;
+				}
+				if (CanDamage)
+				{
+					const float Next = (std::max)(0.f, HealthBeforeOG - Damage);
+					static int FallbackLogs = 0;
+					if (FallbackLogs++ < 20) { printf("[Syndicate] OnDamageServer health fallback %.0f -> %.0f (dmg %.1f)\n", HealthBeforeOG, Next, Damage); fflush(stdout); }
+					if (SyndicateSetBuildingHealth(Actor, Next) && Next <= 0.f)
+						SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
+				}
+			}
+		}
+	};
 	// UWorld::GetWorld() goes through Engine->GameViewport, which is transiently null while the map
 	// switches (client presses Play / travel). Damage events can still fire during that teardown and
 	// used to crash here reading World->GameState (access violation at 0x118).
 	auto World = UWorld::GetWorld();
 	if (!World)
-		return OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
+		ForwardOG(); return;
 	auto GameState = ((AFortGameStateAthena*)World->GameState);
 	auto GameMode = ((AFortGameMode*)World->AuthorityGameMode);
 	if (!GameMode || !GameState)
-		return OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
+		ForwardOG(); return;
 	auto Controller = (AFortPlayerControllerAthena*)InstigatedBy;
 
 	/*auto bIsWeakspot = Damage == 100.f && Actor->IsA<ABuildingSMActor>() && DamageCauser->IsA<AFortWeapon>() && ((AFortWeapon*)DamageCauser)->WeaponData->IsA(UFortWeaponMeleeItemDefinition::StaticClass());
@@ -80,9 +150,9 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 	}
 
 	if (!InstigatedBy || !Actor->IsA<ABuildingSMActor>() || Actor->bPlayerPlaced || Actor->GetHealth() == 1 || (Actor->HasbAllowResourceDrop() && !Actor->bAllowResourceDrop))
-		return OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
+		ForwardOG(); return;
 	if (!DamageCauser || !DamageCauser->IsA<AFortWeapon>() || !((AFortWeapon*)DamageCauser)->WeaponData->IsA(UFortWeaponMeleeItemDefinition::StaticClass()))
-		return OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
+		ForwardOG(); return;
 
 	// No harvesting from inside a vehicle (a Baller driver could swing the pickaxe through the ball and collect
 	// materials). The hit does nothing.
@@ -96,7 +166,7 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 
 	auto Resource = UFortKismetLibrary::K2_GetResourceItemDefinition(Actor->ResourceType);
 	if (!Resource)
-		return OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
+		ForwardOG(); return;
 	auto MaxMat = Resource->GetMaxStackSize();
 
 	
@@ -213,7 +283,7 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 		Controller->ClientReportDamagedResourceBuilding(Actor, ResCount == 0 ? EFortResourceType(EFortResourceType__Enum::GetNone()) : Actor->ResourceType, ResCount, Actor->GetHealth() - Damage <= 0, Damage == 100.f);
 
 	Actor->ForceNetUpdate();
-	return OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
+	ForwardOG(); return;
 }
 
 uint32 SpawnDecoVft = 0;
