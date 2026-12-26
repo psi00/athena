@@ -1497,7 +1497,7 @@ uint64 FindLevelVisibilityValidate(int useRefNum)
 uint64 FindReservationValidate()
 {
     if (VersionInfo.FortniteVersion < 13) return 0;
-    auto sRef = Memcury::Scanner::FindStringRef(L"No reservation in game", false).Get();
+    auto sRef = Memcury::Scanner::FindStringRef(L"No reservation in game.", false).Get();
     if (!sRef) return 0;
     for (int i = 1; i < 0x400; i++)
     {
