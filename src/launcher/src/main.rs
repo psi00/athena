@@ -53,14 +53,65 @@ struct Config {
     cached_players: Vec<String>,
 }
 
+fn default_runtime_dir() -> String {
+    let exe = exe_dir();
+    let mut candidates = Vec::new();
+    if !exe.as_os_str().is_empty() {
+        candidates.push(exe.join("runtime"));
+        let mut cur = exe.clone();
+        for _ in 0..4 {
+            if let Some(parent) = cur.parent() {
+                cur = parent.to_path_buf();
+                candidates.push(cur.join("runtime"));
+            } else {
+                break;
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("runtime"));
+    }
+    for c in candidates {
+        if c.is_dir() && c.join("Server").is_dir() {
+            return c.display().to_string();
+        }
+    }
+    let fallback = if exe.as_os_str().is_empty() {
+        PathBuf::from("runtime")
+    } else {
+        exe.parent().unwrap_or_else(|| Path::new(".")).join("runtime")
+    };
+    fallback.display().to_string()
+}
+
+fn default_users_dir(runtime_dir: &str) -> String {
+    PathBuf::from(runtime_dir).join("Server").join("UserData").display().to_string()
+}
+
+fn default_logs_dir() -> String {
+    let appdata = std::env::var("APPDATA").unwrap_or_else(|_| r"C:\Users\James\AppData\Roaming".into());
+    PathBuf::from(appdata).join("Athena").join("Logs").display().to_string()
+}
+
+fn default_builds_dir() -> String {
+    let home = std::env::var("USERPROFILE").unwrap_or_else(|_| r"C:\Users\James".into());
+    PathBuf::from(home).join("Games").display().to_string()
+}
+
+fn default_game_dir(builds_dir: &str) -> String {
+    PathBuf::from(builds_dir).join("Fortnite-10.40").join("windows-10.40").join("10.40").display().to_string()
+}
+
 impl Default for Config {
     fn default() -> Self {
+        let runtime_dir = default_runtime_dir();
+        let builds_dir = default_builds_dir();
         Self {
-            runtime_dir: r"C:\Users\James\Projects\project-icicle\runtime".into(),
-            game_dir: r"C:\Users\James\Games\Fortnite-10.40\windows-10.40\10.40".into(),
+            game_dir: default_game_dir(&builds_dir),
             node_exe: "node.exe".into(),
-            users_dir: r"C:\Users\James\Projects\project-icicle\runtime\Server\UserData".into(),
-            logs_dir: r"C:\Users\James\AppData\Roaming\Athena\Logs".into(),
+            users_dir: default_users_dir(&runtime_dir),
+            logs_dir: default_logs_dir(),
+            runtime_dir,
             mongo_port: 27028,
             backend_port: 3551,
             matchmaker_port: 6969,
@@ -79,7 +130,7 @@ impl Default for Config {
             vbucks_overload: false,
             free_shop: false,
             dlls_dir: String::new(),
-            builds_dir: r"C:\Users\James\Games".into(),
+            builds_dir,
             selected_build: "10.40".into(),
             selected_playlist: String::new(),
             build_paths: std::collections::HashMap::new(),
@@ -105,10 +156,28 @@ fn acquire_instance() -> Option<TcpListener> {
 }
 
 fn load_config() -> Config {
-    fs::read_to_string(config_path())
+    let mut cfg: Config = fs::read_to_string(config_path())
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Migrate old hardcoded paths from another machine/user (e.g. a copied dev config).
+    let p = Path::new(&cfg.runtime_dir);
+    if cfg.runtime_dir.trim().is_empty() || !p.join("Server").is_dir() {
+        cfg.runtime_dir = default_runtime_dir();
+    }
+    if cfg.users_dir.trim().is_empty() || !Path::new(&cfg.users_dir).is_dir() {
+        cfg.users_dir = default_users_dir(&cfg.runtime_dir);
+    }
+    if cfg.logs_dir.trim().is_empty() || !Path::new(&cfg.logs_dir).is_dir() {
+        cfg.logs_dir = default_logs_dir();
+    }
+    if cfg.builds_dir.trim().is_empty() || !Path::new(&cfg.builds_dir).is_dir() {
+        cfg.builds_dir = default_builds_dir();
+    }
+    if cfg.game_dir.trim().is_empty() || !Path::new(&cfg.game_dir).is_dir() {
+        cfg.game_dir = default_game_dir(&cfg.builds_dir);
+    }
+    cfg
 }
 
 fn save_config(cfg: &Config) -> Result<(), String> {
@@ -805,7 +874,7 @@ fn ensure_mongo(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(), S
     let db_dir = PathBuf::from(&cfg.runtime_dir)
         .join("Server")
         .join("Database");
-    fs::create_dir_all(&db_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&db_dir).map_err(|e| format!("cannot create {}: {e}", db_dir.display()))?;
     let mongod = PathBuf::from(&cfg.runtime_dir)
         .join("Dependencies")
         .join("MongoDB")
