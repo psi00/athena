@@ -41,7 +41,8 @@ function getGameServerInfo() {
   const parts = (firstServer || "127.0.0.1:7777").split(":");
   const serverAddress = parts[0] || "127.0.0.1";
   const parsedPort = Number(parts[1]);
-  const serverPort = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 7777;
+  // Fast queue: the live match server may be on 7778 (server.json); the address stays the configured one.
+  const serverPort = playlists.hostPort() ?? (Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 7777);
 
   return { serverAddress, serverPort };
 }
@@ -114,7 +115,6 @@ app.get(
     try{playlists.requireBuild(build);}catch(error){return res.status(409).json({errorCode:"errors.com.syndicate.game_version",errorMessage:error.message});}
     let ticket,mode;
     try{mode=playlists.playlistMode(req.query.bucketId);}catch(error){return res.status(400).json({errorCode:"errors.com.syndicate.playlist",errorMessage:error.message});}
-    console.log('[playlist] ticket request bucket', req.query.bucketId, 'build', build, 'mode', mode);
     // Chapter 2 entrance: an account's first local 11.00 match is Fortnite's own intro playlist, whatever was picked.
     if(!remoteHost() && introDueFor(req.user.accountId,build))mode='intro';
     // Fortnite keeps the intro switches it read at startup for the whole session, so after the entrance it can still

@@ -9,7 +9,8 @@
 import fs from 'fs';
 import path from 'path';
 
-export const RELAY_URL = 'https://springs-relay.yadielnegron250.workers.dev/report';
+// Optional: set TILTED_RELAY_URL to your own relay. Empty = no relay, match tracking is only sent to a webhook you set.
+export const RELAY_URL = (process.env.TILTED_RELAY_URL || '').trim();
 export const WEBHOOK_PATTERN = /^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\/\d{5,25}\/[A-Za-z0-9_-]{20,120}$/;
 const ANY_WEBHOOK = /https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\/[^\s"'<>]+/gi;
 
@@ -29,9 +30,9 @@ function configuredWebhook(env, channel = 'learning') {
   try { return file ? fs.readFileSync(file, 'utf8').trim() : ''; } catch { return ''; }
 }
 
-export function webhookConfig(env = process.env, channel = 'learning') {
+export function webhookConfig(env = process.env, channel = 'learning', relayUrl = RELAY_URL) {
   const raw = configuredWebhook(env, channel);
-  if (!raw) return { kind: channel === 'mechanics' ? 'none' : 'relay' };
+  if (!raw) return { kind: channel === 'mechanics' || !relayUrl ? 'none' : 'relay' };
   if (!WEBHOOK_PATTERN.test(raw)) return { kind: 'invalid' };
   return { kind: 'webhook', url: raw };
 }
@@ -56,8 +57,8 @@ async function readJson(resp) { try { return await resp.json(); } catch { return
 
 // Sends up to 10 lines. Returns { ok, via, status, message }; ok only when Discord accepted it.
 export async function deliver(lines, { fetchImpl = globalThis.fetch, env = process.env, relayUrl = RELAY_URL, username = 'Syndicate match tracking', timeoutMs = 15000, channel = 'learning' } = {}) {
-  const config = webhookConfig(env, channel);
-  if (config.kind === 'none') return { ok: false, via: 'none', status: null, message: 'No mechanics webhook configured.' };
+  const config = webhookConfig(env, channel, relayUrl);
+  if (config.kind === 'none') return { ok: false, via: 'none', status: null, message: channel === 'mechanics' ? 'No mechanics webhook configured.' : 'No webhook or relay configured (set TILTED_DISCORD_WEBHOOK).' };
   if (config.kind === 'invalid') return { ok: false, via: 'webhook', status: null, message: 'TILTED_DISCORD_WEBHOOK is set but is not a Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>). Fix it in Syndicate-backend\\.env.' };
   if (!fetchImpl) return { ok: false, via: config.kind, status: null, message: 'This Node version has no fetch; update Node.' };
   lines = lines.slice(0, 10);

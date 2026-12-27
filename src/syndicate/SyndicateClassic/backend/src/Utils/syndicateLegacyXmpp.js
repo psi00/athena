@@ -6,6 +6,7 @@ import {WebSocket} from 'ws';
 import sax from 'sax';
 // Self-signed, loopback only (the adapter listens on 127.0.0.1). The launcher installs this exact
 // certificate into 1.7.2/1.8.x as a trusted root (LegacyXmppTrust.cs); keep both in sync.
+// The built-in key/cert below are a static local-only development pair, not a secret.
 const BUILTIN_KEY=`-----BEGIN PRIVATE KEY-----
 MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCz3ZYirWYiescQ
 hGlK1NK1Ly7I7KS/+pYAMH4BkCIIKIG9RLUuwL0BdJX91PJEi2hMk6acp4WxhB/W

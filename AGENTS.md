@@ -146,11 +146,16 @@ Runtime paths outside the repo (defaults in `Config`):
 - **Auto-updater** (Launcher settings > Updates, `auto_update` default on): `update_check`
   queries the newest prerelease, prefers the `Athena.zip` bundle (falls back to `Athena.exe` for
   older releases), verifies size, SHA-256 and ZIP/PE header, and stages it under
-  `%APPDATA%\Athena\updates\Athena-<build>.zip`. `update_install` extracts with Windows
-  `tar.exe`, then a detached `cmd` waits for the launcher to exit, overlays `runtime/` and
-  `dlls/` into the configured dirs, moves `Athena.exe`, cleans up and relaunches. The bundle
-  excludes user data (`Server/Database`, `Server/UserData`, `locker`, `tokens.json`,
-  `jwt.secret`), so overlays preserve players/config. Exe-only fallback stays for old releases.
+  `%APPDATA%\Athena\updates\Athena-<build>.zip`. `update_install` is async (blocking work runs
+  in `spawn_blocking`), extracts with Windows `tar.exe`, then a detached PowerShell script
+  (`apply-<pid>.ps1`, paths passed as argv so `%`/spaces in usernames are safe) waits for the
+  launcher to exit and replaces `src`, `Matchmaker`, `node_modules`, `Dependencies`, `dlls` and
+  `Athena.exe` (stale files are removed), while merging `Server/` seed data non-destructively:
+  `Server/ltm-slots.json` is kept when present, `Server/cosmetics` and `Server/challenge-data`
+  only receive missing files, and player data (`Server/Database`, `Server/UserData`, `locker`,
+  `tokens.json`, `jwt.secret`, `src/local/tiltedPartyBots.json`) is preserved. Failures roll back
+  the old runtime/DLLs/exe before relaunching and log to `apply-<pid>.log`. Exe-only fallback
+  stays for old releases.
 - **Bundled Node/MongoDB**: `resolve_node_exe` prefers `runtime/Dependencies/Node/node.exe` next
   to the exe/config runtime; `find_mongod` already prefers `runtime/Dependencies/MongoDB/`.
 - **HTTP to the Syndicate backend is always in Rust** (`reqwest` blocking, `no_proxy`) — the
@@ -241,10 +246,11 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
   `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe`.
 - **Release bundle**: `.github/scripts/package-release.ps1` assembles `Athena.zip` containing
   `Athena.exe`, `dlls/` (all game/client DLLs), and `runtime/` (repo backend + Matchmaker +
-  seed `Server` + `npm ci` `node_modules` + bundled Node/MongoDB). CI (`.github/workflows/release.yml`)
-  builds the launcher + all C++ DLLs with MSBuild, downloads MongoDB 8.3.11, runs the script, and
+  seed `Server` + `npm ci` `node_modules` + bundled `node.exe` + only `mongod.exe`/required DLLs/
+  licenses). CI (`.github/workflows/release.yml`) builds the launcher + all C++ DLLs with MSBuild,
+  downloads MongoDB 8.3.11 with SHA-256 verification, runs the script (fast .NET zip), and
   publishes `Athena.exe`, `Athena.exe.sha256`, `Athena.zip`, `Athena.zip.sha256` on each
-  `prerelease-<run_number>`. Local test:
+  `prerelease-<run_number>`. It also runs on pull requests (building without publishing). Local test:
   `pwsh .github/scripts/package-release.ps1 -DistDir dist -DllsDir dev/dlls -ExePath dev/Athena.exe -MongoDir runtime/Dependencies/MongoDB -NodeExe "C:\Program Files\nodejs\node.exe"`.
 - **DLLs** (MSBuild Release x64, `OutDir=dev/build/<module>/out`, `IntDir=dev/build/<module>/int`,
   logs in `dev/build/<module>.log`, copy outputs into `dev/dlls/`):
@@ -256,11 +262,13 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
     `game-server/SyndicateStudio/SyndicateStudio.vcxproj`.
   - Cobalt: `src/cobalt/Cobalt.sln` (Release x64) → `cobalt.dll`.
 - **Runtime patches**: the live dev backend is `<project>\runtime` (gitignored); the repository
-  copy `src/syndicate/SyndicateClassic/backend/src` is the source packaged into the release
-  bundle. It includes the keep-alive patch (`src/index.js` `httpServer.keepAliveTimeout = 120000;
+  copy `src/syndicate/SyndicateClassic/backend/src` is the source of truth packaged into the release
+  bundle (one `syndicate*` tree, no duplicate `tilted*` modules). It includes the keep-alive patch
+  (`src/index.js` `httpServer.keepAliveTimeout = 120000;
   httpServer.headersTimeout = 121000;` — fixes 5s Node keep-alive closing pooled libcurl
   connections → `ECONNRESET` on `profileToken/verify` → stuck QoS). Keep the live runtime and repo
-  copy in sync when touching backend code.
+  copy in sync when touching backend code, and run `node --test src/Utils/telemetry/test/*.test.js
+  src/Utils/test/syndicate*.test.js` from the backend folder before pushing.
 - **Runtime test**: `dev/Athena.exe --launch <username>` headless. Logs at
   `%APPDATA%\Athena\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
 - **Bisect env**: `ATHENA_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
@@ -567,8 +575,10 @@ Owner's scratch list (`dev/scratch.md`, ranked roughly by difficulty):
 - Keep all `/launcher/*` HTTP in Rust, never the webview (Origin header → 403).
 - **No network at runtime**: Athena should not hit external services, except the opt-in GitHub
   prerelease update check (`psi00/athena`, when `auto_update` is on). Stats stored locally;
-  fortnite.gg / Fortnite Tracker are design references only. No Discord auth. (rebootfn download
-  links only via user-clicked `open_url`.)
+  fortnite.gg / Fortnite Tracker are design references only. No Discord auth (Discord bot only
+  when `SNOW_DISCORD_AUTH=1`). Telemetry upload is opt-in (`upload: false` by default, no relay
+  URL unless `TILTED_RELAY_URL`/`TILTED_DISCORD_WEBHOOK` is set) and redeem codes are off unless
+  `TILTED_REDEEM_URL` is set. (rebootfn download links only via user-clicked `open_url`.)
 - **Open-source**: keep upstream license notices intact and don't commit secrets/tokens.
 - Gameplay/config settings are launch args, not backend calls; the two real backend extras go via
   `/launcher/extras/set`.

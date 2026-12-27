@@ -46,6 +46,15 @@ Copy-Item (Join-Path $backend "src") (Join-Path $runtime "src") -Recurse
 Copy-Item (Join-Path $backend "Matchmaker") (Join-Path $runtime "Matchmaker") -Recurse
 Copy-Item (Join-Path $backend "Server") (Join-Path $runtime "Server") -Recurse
 Get-ChildItem -Path $runtime -Recurse -File -Include "*.icicle-backup", "*.athena-backup", "*.log" | Remove-Item -Force
+# Never ship local player data or secrets even if someone ran the backend from the repo.
+foreach ($userDir in "Database", "UserData", "locker", "telemetry") {
+  $p = Join-Path $runtime "Server\$userDir"
+  if (Test-Path $p) { Remove-Item -Path $p -Recurse -Force }
+}
+foreach ($secret in "tokens.json", "jwt.secret") {
+  $p = Join-Path $runtime $secret
+  if (Test-Path $p) { Remove-Item -Path $p -Force }
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $runtime "Server\UserData"), (Join-Path $runtime "Server\locker") | Out-Null
 
 Write-Host "Installing runtime dependencies..."
@@ -74,7 +83,16 @@ $mongod = Get-ChildItem -Path $mongo -Recurse -Filter "mongod.exe" -File | Selec
 if (-not $mongod) { throw "mongod.exe not found under $mongo" }
 $mongoDest = Join-Path $runtime "Dependencies\MongoDB"
 New-Item -ItemType Directory -Force -Path $mongoDest | Out-Null
-Copy-Item (Join-Path $mongod.DirectoryName "*") $mongoDest -Recurse -Force
+$mongoFiles = @("mongod.exe", "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE-Community.txt", "THIRD-PARTY-NOTICES", "MPL-2")
+foreach ($name in $mongoFiles) {
+  $source = Join-Path $mongod.DirectoryName $name
+  if (-not (Test-Path $source)) {
+    $found = Get-ChildItem -Path $mongo -Recurse -File -Filter $name | Select-Object -First 1
+    if ($found) { $source = $found.FullName }
+  }
+  if (Test-Path $source) { Copy-Item $source (Join-Path $mongoDest $name) -Force }
+}
+if (-not (Test-Path (Join-Path $mongoDest "mongod.exe"))) { throw "mongod.exe was not staged" }
 
 Write-Host "Bundling launcher and DLLs..."
 if (-not (Test-Path $exe)) { throw "launcher exe not found at $exe" }
@@ -132,7 +150,8 @@ Athena bundle
 1. Extract this folder anywhere and run Athena.exe.
 2. In Library choose your own Fortnite Chapter 1/2 build folder.
 3. Updates are offered in the launcher (Settings > Launcher > Updates). Install replaces Athena.exe,
-   the game DLLs and the runtime while keeping your players and settings.
+   the game DLLs and the runtime while keeping your players, settings, ltm-slots.json and exported
+   cosmetics/challenge data.
 
 `r`nThird-party licenses are in the licenses folder and under runtime/Dependencies.
 "@
@@ -141,7 +160,8 @@ Set-Content -Path (Join-Path $stage "README.txt") -Value $readmeText -Encoding A
 Write-Host "Writing Athena.zip..."
 $zip = Join-Path $dist "Athena.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [System.IO.Compression.CompressionLevel]::Fastest, $false)
 
 Copy-Item (Join-Path $stage "Athena.exe") (Join-Path $dist "Athena.exe") -Force
 function Write-Sha256([string]$path, [string]$name) {

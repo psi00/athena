@@ -3022,6 +3022,210 @@ async fn update_check() -> Result<Value, String> {
     .map_err(|e| format!("task failed: {e}"))?
 }
 
+const APPLY_BUNDLE_PS1: &str = r#"param(
+  [Parameter(Mandatory=$true)][string]$ExtractDir,
+  [Parameter(Mandatory=$true)][string]$RuntimeDir,
+  [Parameter(Mandatory=$true)][string]$DllsDir,
+  [Parameter(Mandatory=$true)][string]$ExePath,
+  [Parameter(Mandatory=$true)][string]$ZipPath,
+  [Parameter(Mandatory=$true)][string]$LauncherPid
+)
+$ErrorActionPreference = 'Stop'
+$self = $PSCommandPath
+$work = Split-Path -Parent $self
+$log = Join-Path $work ("apply-{0}.log" -f $LauncherPid)
+$backup = Join-Path $work ("backup-{0}" -f $LauncherPid)
+$moved = @()
+$createdDirs = @()
+$backupFiles = @()
+$createdFiles = @()
+$preservedBots = Join-Path $backup 'preserve-tiltedPartyBots.json'
+$extractServer = Join-Path $ExtractDir 'runtime\Server'
+function Write-Log([string]$m) { try { Add-Content -LiteralPath $log -Value ((Get-Date).ToString('o') + ' ' + $m) -Encoding UTF8 } catch {} }
+function Copy-Dir([string]$src,[string]$dst) {
+  New-Item -ItemType Directory -Path $dst -Force | Out-Null
+  foreach ($item in Get-ChildItem -LiteralPath $src -Force) {
+    $to = Join-Path $dst $item.Name
+    if ($item.PSIsContainer) { Copy-Dir $item.FullName $to }
+    else { Copy-Item -LiteralPath $item.FullName -Destination $to -Force }
+  }
+}
+function Backup-Existing([string]$target,[string]$relative) {
+  if (Test-Path -LiteralPath $target -PathType Leaf) {
+    $b = Join-Path $backup $relative
+    $dir = Split-Path -Parent $b
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    Copy-Item -LiteralPath $target -Destination $b -Force
+    $script:backupFiles += [pscustomobject]@{ Target=$target; Backup=$b }
+  }
+}
+function Move-Aside([string]$src,[string]$name) {
+  if (Test-Path -LiteralPath $src) {
+    $dst = Join-Path $backup $name
+    Move-Item -LiteralPath $src -Destination $dst -Force
+    $script:moved += [pscustomobject]@{ Target=$src; Backup=$dst }
+  } else {
+    $script:createdDirs += $src
+  }
+}
+function Copy-OnlyMissing([string]$src,[string]$dst) {
+  New-Item -ItemType Directory -Path $dst -Force | Out-Null
+  foreach ($item in Get-ChildItem -LiteralPath $src -Force) {
+    $to = Join-Path $dst $item.Name
+    if ($item.PSIsContainer) { Copy-OnlyMissing $item.FullName $to }
+    elseif (-not (Test-Path -LiteralPath $to)) {
+      $script:createdFiles += $to
+      Copy-Item -LiteralPath $item.FullName -Destination $to -Force
+    }
+  }
+}
+function Copy-ServerSeed([string]$dst) {
+  if (-not (Test-Path -LiteralPath $extractServer)) { return }
+  New-Item -ItemType Directory -Path $dst -Force | Out-Null
+  foreach ($item in Get-ChildItem -LiteralPath $extractServer -Force) {
+    $to = Join-Path $dst $item.Name
+    $rel = $item.FullName.Substring($extractServer.Length).TrimStart('\','/')
+    if ($item.PSIsContainer) {
+      if ($item.Name -ieq 'cosmetics' -or $item.Name -ieq 'challenge-data') { Copy-OnlyMissing $item.FullName $to }
+      else {
+        foreach ($sub in Get-ChildItem -LiteralPath $item.FullName -Recurse -File -Force) {
+          $subRel = $sub.FullName.Substring($extractServer.Length).TrimStart('\','/')
+          $subTo = Join-Path $dst $subRel
+          $subDir = Split-Path -Parent $subTo
+          if (-not (Test-Path -LiteralPath $subDir)) { New-Item -ItemType Directory -Path $subDir -Force | Out-Null }
+          Backup-Existing $subTo ('Server\' + $subRel)
+          if (-not (Test-Path -LiteralPath $subTo)) { $script:createdFiles += $subTo }
+          Copy-Item -LiteralPath $sub.FullName -Destination $subTo -Force
+        }
+      }
+    } else {
+      if ($item.Name -ieq 'ltm-slots.json' -and (Test-Path -LiteralPath $to)) { Write-Log "preserving $to"; continue }
+      Backup-Existing $to ('Server\' + $rel)
+      if (-not (Test-Path -LiteralPath $to)) { $script:createdFiles += $to }
+      Copy-Item -LiteralPath $item.FullName -Destination $to -Force
+    }
+  }
+}
+function Start-Launcher {
+  Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null
+}
+try {
+  $waitStart = Get-Date
+  while (Get-Process -Id ([int]$LauncherPid) -ErrorAction SilentlyContinue) {
+    if (((Get-Date) - $waitStart).TotalSeconds -ge 300) { break }
+    Start-Sleep -Milliseconds 250
+  }
+  Start-Sleep -Milliseconds 1500
+  if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
+  New-Item -ItemType Directory -Path $backup -Force | Out-Null
+  foreach ($required in @('Athena.exe','runtime','dlls')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ExtractDir $required))) { throw "extracted bundle missing $required" }
+  }
+  New-Item -ItemType Directory -Path $RuntimeDir -Force | Out-Null
+  $oldBots = Join-Path $RuntimeDir 'src\local\tiltedPartyBots.json'
+  if (Test-Path -LiteralPath $oldBots) { Copy-Item -LiteralPath $oldBots -Destination $preservedBots -Force }
+  foreach ($name in @('src','Matchmaker','node_modules','Dependencies')) {
+    $source = Join-Path $ExtractDir "runtime\$name"
+    $target = Join-Path $RuntimeDir $name
+    if (-not (Test-Path -LiteralPath $source)) { throw "bundle missing runtime\$name" }
+    Move-Aside $target ("runtime-$name")
+    Copy-Dir $source $target
+  }
+  if (Test-Path -LiteralPath $preservedBots) {
+    $newBotsDir = Join-Path $RuntimeDir 'src\local'
+    New-Item -ItemType Directory -Path $newBotsDir -Force | Out-Null
+    Copy-Item -LiteralPath $preservedBots -Destination (Join-Path $newBotsDir 'tiltedPartyBots.json') -Force
+  }
+  foreach ($name in @('package.json','package-lock.json')) {
+    $srcFile = Join-Path $ExtractDir "runtime\$name"
+    $tgt = Join-Path $RuntimeDir $name
+    if (Test-Path -LiteralPath $srcFile) {
+      Backup-Existing $tgt $name
+      if (-not (Test-Path -LiteralPath $tgt)) { $script:createdFiles += $tgt }
+      Copy-Item -LiteralPath $srcFile -Destination $tgt -Force
+    }
+  }
+  Copy-ServerSeed (Join-Path $RuntimeDir 'Server')
+  $dllParent = Split-Path -Parent $DllsDir
+  if ($dllParent -and -not (Test-Path -LiteralPath $dllParent)) { New-Item -ItemType Directory -Path $dllParent -Force | Out-Null }
+  Move-Aside $DllsDir 'dlls'
+  Copy-Dir (Join-Path $ExtractDir 'dlls') $DllsDir
+  Backup-Existing $ExePath 'Athena.exe'
+  Copy-Item -LiteralPath (Join-Path $ExtractDir 'Athena.exe') -Destination $ExePath -Force
+  Write-Log 'installed'
+  Start-Launcher
+  Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+} catch {
+  Write-Log ("failed: " + $_.Exception.Message)
+  $rollbackOk = $true
+  try {
+    for ($i = $createdFiles.Count - 1; $i -ge 0; $i--) {
+      $f = $createdFiles[$i]
+      if (Test-Path -LiteralPath $f -PathType Leaf) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+    for ($i = $createdDirs.Count - 1; $i -ge 0; $i--) {
+      $d = $createdDirs[$i]
+      if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    for ($i = $backupFiles.Count - 1; $i -ge 0; $i--) {
+      $b = $backupFiles[$i]
+      if (Test-Path -LiteralPath $b.Backup) { Copy-Item -LiteralPath $b.Backup -Destination $b.Target -Force }
+    }
+    for ($i = $moved.Count - 1; $i -ge 0; $i--) {
+      $m = $moved[$i]
+      if (Test-Path -LiteralPath $m.Target) { Remove-Item -LiteralPath $m.Target -Recurse -Force -ErrorAction SilentlyContinue }
+      if (Test-Path -LiteralPath $m.Backup) { Move-Item -LiteralPath $m.Backup -Destination $m.Target -Force }
+    }
+  } catch {
+    $rollbackOk = $false
+    Write-Log ("rollback failed: " + $_.Exception.Message)
+  }
+  if ($rollbackOk) {
+    try { Start-Launcher } catch { Write-Log ("relaunch failed: " + $_.Exception.Message) }
+  }
+  Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+}
+"#;
+
+const APPLY_EXE_PS1: &str = r#"param(
+  [Parameter(Mandatory=$true)][string]$Staged,
+  [Parameter(Mandatory=$true)][string]$ExePath,
+  [Parameter(Mandatory=$true)][string]$LauncherPid
+)
+$ErrorActionPreference = 'Stop'
+$self = $PSCommandPath
+$work = Split-Path -Parent $self
+$backup = Join-Path $work ("backup-exe-{0}.bin" -f $LauncherPid)
+try {
+  $waitStart = Get-Date
+  while (Get-Process -Id ([int]$LauncherPid) -ErrorAction SilentlyContinue) {
+    if (((Get-Date) - $waitStart).TotalSeconds -ge 300) { break }
+    Start-Sleep -Milliseconds 250
+  }
+  Start-Sleep -Milliseconds 1200
+  if (Test-Path -LiteralPath $ExePath) { Copy-Item -LiteralPath $ExePath -Destination $backup -Force }
+  Copy-Item -LiteralPath $Staged -Destination $ExePath -Force
+  Remove-Item -LiteralPath $Staged -Force -ErrorAction SilentlyContinue
+  Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null
+  Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+} catch {
+  if (Test-Path -LiteralPath $backup) {
+    try { Copy-Item -LiteralPath $backup -Destination $ExePath -Force } catch {}
+  }
+  try { Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null } catch {}
+}
+Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+"#;
+
+fn powershell_exe() -> PathBuf {
+    let bundled = PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    if bundled.is_file() { bundled } else { PathBuf::from("powershell.exe") }
+}
+
 fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), String> {
     let cfg = app.state::<AppState>().config.lock().unwrap().clone();
     let exe_raw = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -3029,7 +3233,9 @@ fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), 
     let exe_path = PathBuf::from(&exe);
     let exe_dir = exe_path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let pid = std::process::id();
-    let extract_dir = updates_dir().join(format!("install-{build}-{pid}"));
+    let dir = updates_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("update install: {e}"))?;
+    let extract_dir = dir.join(format!("install-{build}-{pid}"));
     let _ = fs::remove_dir_all(&extract_dir);
     fs::create_dir_all(&extract_dir).map_err(|e| format!("update install: {e}"))?;
     let tar = if Path::new(r"C:\Windows\System32\tar.exe").is_file() {
@@ -3062,20 +3268,22 @@ fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), 
     let dlls_target = resolve_dlls_dir(&cfg).unwrap_or_else(|| exe_dir.join("dlls"));
     fs::create_dir_all(&runtime_target).map_err(|e| format!("update install: {e}"))?;
     fs::create_dir_all(&dlls_target).map_err(|e| format!("update install: {e}"))?;
-    let script = updates_dir().join(format!("apply-{pid}.cmd"));
-    let content = format!(
-        "@echo off\r\nsetlocal\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\nif not errorlevel 1 (\r\n  ping -n 1 127.0.0.1 >nul\r\n  goto wait\r\n)\r\nping -n 2 127.0.0.1 >nul\r\nxcopy /E /I /Y /Q \"{extract}\\runtime\\*\" \"{runtime}\" >nul\r\nif errorlevel 1 goto fail\r\nxcopy /E /I /Y /Q \"{extract}\\dlls\\*\" \"{dlls}\" >nul\r\nif errorlevel 1 goto fail\r\nmove /Y \"{extract}\\Athena.exe\" \"{exe}\" >nul\r\nif errorlevel 1 (\r\n  copy /Y \"{extract}\\Athena.exe\" \"{exe}\" >nul\r\n)\r\nif errorlevel 1 goto fail\r\ncd /d \"{exe_dir}\"\r\nstart \"\" \"{exe}\"\r\nrmdir /S /Q \"{extract}\" >nul 2>nul\r\ndel /Q \"{zip}\" >nul 2>nul\r\ndel \"%~f0\" >nul 2>nul\r\nexit /b 0\r\n:fail\r\ncd /d \"{exe_dir}\"\r\nstart \"\" \"{exe}\"\r\nrmdir /S /Q \"{extract}\" >nul 2>nul\r\ndel \"%~f0\" >nul 2>nul\r\nexit /b 1\r\n",
-        extract = extract_dir.display(),
-        runtime = runtime_target.display(),
-        dlls = dlls_target.display(),
-        exe = exe,
-        exe_dir = exe_dir.display(),
-        zip = zip.display(),
-    );
-    fs::write(&script, content).map_err(|e| format!("update install: {e}"))?;
-    Command::new("cmd")
-        .arg("/C")
+    let script = dir.join(format!("apply-{pid}.ps1"));
+    fs::write(&script, APPLY_BUNDLE_PS1).map_err(|e| format!("update install: {e}"))?;
+    Command::new(powershell_exe())
+        .arg("-NoProfile")
+        .arg("-ExecutionPolicy")
+        .arg("Bypass")
+        .arg("-WindowStyle")
+        .arg("Hidden")
+        .arg("-File")
         .arg(&script)
+        .arg(&extract_dir)
+        .arg(&runtime_target)
+        .arg(&dlls_target)
+        .arg(&exe)
+        .arg(zip)
+        .arg(pid.to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -3089,18 +3297,22 @@ fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), 
 fn install_exe_update(app: &AppHandle, build: u32, staged: &Path) -> Result<(), String> {
     let exe_raw = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = exe_raw.to_string_lossy().trim_start_matches(r"\\?\").to_string();
-    let exe_path = PathBuf::from(&exe);
-    let exe_dir = exe_path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let pid = std::process::id();
-    let script = updates_dir().join(format!("apply-{pid}.cmd"));
-    let content = format!(
-        "@echo off\r\nsetlocal\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\nif not errorlevel 1 (\r\n  ping -n 1 127.0.0.1 >nul\r\n  goto wait\r\n)\r\nmove /Y \"{}\" \"{}\" >nul\r\nif errorlevel 1 (\r\n  copy /Y \"{}\" \"{}\" >nul\r\n  del /Q \"{}\" >nul 2>nul\r\n)\r\ncd /d \"{}\"\r\nstart \"\" \"{}\"\r\ndel \"%~f0\" >nul 2>nul\r\n",
-        staged.display(), exe, staged.display(), exe, staged.display(), exe_dir.display(), exe
-    );
-    fs::write(&script, content).map_err(|e| format!("update install: {e}"))?;
-    Command::new("cmd")
-        .arg("/C")
+    let dir = updates_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("update install: {e}"))?;
+    let script = dir.join(format!("apply-{pid}.ps1"));
+    fs::write(&script, APPLY_EXE_PS1).map_err(|e| format!("update install: {e}"))?;
+    Command::new(powershell_exe())
+        .arg("-NoProfile")
+        .arg("-ExecutionPolicy")
+        .arg("Bypass")
+        .arg("-WindowStyle")
+        .arg("Hidden")
+        .arg("-File")
         .arg(&script)
+        .arg(staged)
+        .arg(&exe)
+        .arg(pid.to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -3112,16 +3324,20 @@ fn install_exe_update(app: &AppHandle, build: u32, staged: &Path) -> Result<(), 
 }
 
 #[tauri::command]
-fn update_install(app: AppHandle, build: u32) -> Result<(), String> {
-    let bundle = staged_bundle_path(build);
-    if bundle.is_file() {
-        return install_bundle_update(&app, build, &bundle);
-    }
-    let staged = staged_update_path(build);
-    if !staged.is_file() {
-        return Err("update is not downloaded yet".into());
-    }
-    install_exe_update(&app, build, &staged)
+async fn update_install(app: AppHandle, build: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bundle = staged_bundle_path(build);
+        if bundle.is_file() {
+            return install_bundle_update(&app, build, &bundle);
+        }
+        let staged = staged_update_path(build);
+        if !staged.is_file() {
+            return Err("update is not downloaded yet".into());
+        }
+        install_exe_update(&app, build, &staged)
+    })
+    .await
+    .map_err(|e| format!("task failed: {e}"))?
 }
 
 fn main() {

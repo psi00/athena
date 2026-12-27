@@ -3,6 +3,8 @@ name: Prerelease
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -97,15 +99,25 @@ jobs:
 
       - name: Fetch bundled MongoDB
         run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $url = 'https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.3.11.zip'
           $zip = Join-Path $env:RUNNER_TEMP 'mongodb.zip'
-          Invoke-WebRequest -Uri 'https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.3.11.zip' -OutFile $zip
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          $expected = ((Invoke-WebRequest -Uri "$url.sha256" -UseBasicParsing).Content.ToString().Trim().Split(' ')[0]).ToLowerInvariant()
+          $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $expected -or $actual -ne $expected) { throw "MongoDB checksum mismatch: expected $expected, got $actual" }
           $unpacked = Join-Path $env:RUNNER_TEMP 'mongodb'
           Expand-Archive -Path $zip -DestinationPath $unpacked -Force
           $bin = Get-ChildItem -Path $unpacked -Recurse -Filter 'mongod.exe' -File | Select-Object -First 1
           if (-not $bin) { throw 'mongod.exe not found in the MongoDB archive' }
           New-Item -ItemType Directory -Force -Path 'dist\mongodb' | Out-Null
-          Copy-Item (Join-Path $bin.DirectoryName '*') 'dist\mongodb' -Recurse -Force
-          foreach ($license in 'LICENSE-Community.txt', 'THIRD-PARTY-NOTICES') {
+          foreach ($name in 'mongod.exe', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $file = Join-Path $bin.DirectoryName $name
+            if (-not (Test-Path $file)) { $file = (Get-ChildItem -Path $unpacked -Recurse -File -Filter $name | Select-Object -First 1).FullName }
+            if (-not $file -or -not (Test-Path $file)) { throw "$name not found in the MongoDB archive" }
+            Copy-Item $file 'dist\mongodb' -Force
+          }
+          foreach ($license in 'LICENSE-Community.txt', 'THIRD-PARTY-NOTICES', 'MPL-2') {
             $found = Get-ChildItem -Path $unpacked -Recurse -Filter $license -File | Select-Object -First 1
             if ($found) { Copy-Item $found.FullName 'dist\mongodb' -Force }
           }
@@ -116,6 +128,7 @@ jobs:
           & .github/scripts/package-release.ps1 -DistDir dist -DllsDir dist/dlls -ExePath src/launcher/target/release/athena.exe -MongoDir dist/mongodb -NodeExe $node
 
       - name: Publish prerelease
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: prerelease-${{ github.run_number }}

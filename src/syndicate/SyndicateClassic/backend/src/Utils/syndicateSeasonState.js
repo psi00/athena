@@ -48,7 +48,7 @@ export function ensureSharedDefaults(p){
 }
 // Any item test for the default outfits (CID_001..008, plus the Chapter 2 CID_556..563 RebirthDefaults), pickaxe
 // and glider that come free with every account.
-const DEFAULT_ITEM=/^(athenacharacter:cid_\d{3}_athena_commando_[mf]_(default|rebirthdefault[a-d])|athenapickaxe:defaultpickaxe|athenaglider:defaultglider)$/i;
+export const DEFAULT_ITEM=/^(athenacharacter:cid_\d{3}_athena_commando_[mf]_(default|rebirthdefault[a-d])|athenapickaxe:defaultpickaxe|athenaglider:defaultglider)$/i;
 // "Remove default outfits from locker": while a.tilted_hide_defaults is on, strip the free default outfits,
 // pickaxe and glider from the locker. A default that is equipped is first moved to an owned non-default of
 // the same slot; if there is none, that one default is kept so the slot is never left empty. Reversible:

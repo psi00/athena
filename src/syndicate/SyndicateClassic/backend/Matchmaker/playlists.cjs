@@ -38,6 +38,10 @@ function hostStatus(dir=runtime,now=Date.now()){
  return {...live,Mode:state.Mode,Build:state.Build||'4.5'};
  }catch{return null;}
 }
+// Fast queue: a background/promoted host may listen on another port; server.json names it.
+function hostPort(dir=runtime){
+ try{const state=read(path.join(dir,'server.json'));const port=Number(state?.Port);return Number.isInteger(port)&&port>0?port:null;}catch{return null;}
+}
 function ticketPath(id,dir=runtime){if(!/^[a-f0-9]{32}$/.test(id||''))throw Error('Invalid matchmaking ticket');return path.join(dir,'playlist-tickets',id+'.json');}
 function readTicket(id,dir=runtime){try{const t=read(ticketPath(id,dir));return t&&t.expires>Date.now()?t:null;}catch{return null;}}
 function reserve(mode,accountId,dir=runtime,now=Date.now(),build=selectedBuild(dir)){
@@ -141,4 +145,4 @@ async function ticketReady(id,dir=runtime){const t=readTicket(id,dir);if(!t)retu
 async function releaseTicket(id,played,dir=runtime){const t=readTicket(id,dir);if(t?.host)try{await fetch('http://'+t.host+':3552/playlist/release/'+t.remoteTicket,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({played}),signal:AbortSignal.timeout(3000)});}catch{}release(id,played,dir);}
 function release(id,played,dir=runtime){const t=readTicket(id,dir);if(!t)return;t.reservedUntil=played?Date.now()+90000:0;if(played)t.assignedPid=hostStatus(dir)?.Pid;write(ticketPath(id,dir),t);}
 function ticketError(id,dir=runtime){const t=readTicket(id,dir),e=read(path.join(dir,'playlist-error.json'));return t && e?.Id===t.requestId?e.Message:null;}
-module.exports={prewarm,modeFromName,selectedBuild,requireBuild,ticketError,reserveRemote,ticketReady,releaseTicket,runtime,read,write,playlistMode,playlistNames,hostStatus,reserve,readTicket,ticketPath,ready,release};
+module.exports={prewarm,modeFromName,selectedBuild,requireBuild,ticketError,reserveRemote,ticketReady,releaseTicket,runtime,read,write,playlistMode,playlistNames,hostStatus,hostPort,reserve,readTicket,ticketPath,ready,release};

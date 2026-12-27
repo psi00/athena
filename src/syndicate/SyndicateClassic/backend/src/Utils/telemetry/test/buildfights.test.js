@@ -33,7 +33,8 @@ test('mechanics webhook from the per-PC file; bot-learning channel untouched', a
   fs.mkdirSync(path.join(root, 'ProjectTilted', 'UserData'), { recursive: true });
   fs.writeFileSync(path.join(root, 'ProjectTilted', 'UserData', 'discord-mechanics-webhook.txt'), url + '\r\n');
   assert.deepEqual(webhookConfig({ LOCALAPPDATA: root }, 'mechanics'), { kind: 'webhook', url });
-  assert.equal(webhookConfig({ LOCALAPPDATA: root }).kind, 'relay'); // match summaries still go to the relay / .env webhook
+  assert.equal(webhookConfig({ LOCALAPPDATA: root }).kind, 'none'); // no bot-learning webhook or relay configured
+  assert.equal(webhookConfig({ LOCALAPPDATA: root }, 'learning', 'https://relay.example/report').kind, 'relay');
   assert.equal(webhookConfig({}, 'mechanics').kind, 'none');
   assert.ok(!redact('x ' + 'Q'.repeat(68), { LOCALAPPDATA: root }).includes('Q'.repeat(68)));
   fs.rmSync(root, { recursive: true, force: true });

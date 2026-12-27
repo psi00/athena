@@ -140,12 +140,6 @@ app.all("/unknown", (req, res) => {
 app.use(proxyLobby);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use((req, res, next) => {
-  if (req.path.startsWith('/party/') || req.path.includes('/matchmakingservice/')) {
-    console.log('[req-debug]', req.method, req.path, JSON.stringify(req.body || {}));
-  }
-  next();
-});
 const importRoutes = async (dir) => {
   for (const fileName of fs.readdirSync(path.join(__dirname, dir))) {
     if (fileName.includes(".map") || !fileName.endsWith(".js")) continue; // skip backups like Fortnite.js.before-*

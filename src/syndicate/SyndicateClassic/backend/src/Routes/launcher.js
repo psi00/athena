@@ -23,6 +23,7 @@ import {achievementView,claimAchievement} from '../Utils/syndicateAchievements.j
 import {walletId as achWalletId,ensureSharedWallet as achEnsureWallet} from '../Utils/syndicateShopWallet.js';
 import {withAccountLock as achAccountLock} from '../Utils/syndicateAccountLock.js';
 import {fileURLToPath} from 'node:url';
+import path from 'node:path';
 
 const router = express.Router();
 const sessions = new Map();
@@ -466,6 +467,8 @@ for(const operation of ['status','set'])router.post(`/launcher/stwskins/${operat
   const enabled=req.body?.enabled===true;
   if(enabled&&!a.tilted_unlock_all)return res.status(409).json({message:'Turn on Unlock all first.'});
   if(enabled)a.tilted_stw_skins=true;else{delete a.tilted_stw_skins;delete a.tilted_stw_hero;}
+  // The STW backpacks, loading screens and music follow the switch too (syndicateUnlockAll.js STW_ITEM).
+  if(a.tilted_unlock_all)applyUnlockAll(p,Number(a.tilted_active_season)||4,doc.syndicatePassPurchases||{},redeemedItems(doc));
   p.rvn=(p.rvn||0)+1;p.commandRevision=(p.commandRevision||0)+1;p.updated=new Date().toISOString();
   const saved=await Profile.collection.updateOne({accountId:entry.accountId,'profiles.athena.rvn':base},{$set:{'profiles.athena':p}});
   if(!saved.matchedCount)continue;
@@ -572,14 +575,21 @@ router.get('/tilted/arena/live',safe(async(req,res)=>{
   killPoints:kills*20,placementPoints:placement,busFare:fare,earned:hype-baseline,baseline,hype,
   division:now,league:arenaLeague(now),divisionFloor:now>1?arenaThresholds[now-2]:0,nextThreshold:now<=arenaThresholds.length?arenaThresholds[now-1]:null});
 }));
-// Merge the player's Project Snow locker (equipped cosmetics, favorites, banner, level) into a
-// LawinServer athena profile for Fortnite 28.30. The local launcher passes the profile file paths.
+// Merge the player's locker (equipped cosmetics, favorites, banner, level) into a
+// LawinServer athena profile. The local launcher passes JSON file paths inside Runtime/Server.
+const lawinServerRoot=path.resolve(fileURLToPath(new URL('../../../Runtime/Server/',import.meta.url)));
+function lawinJsonPath(value){
+ if(typeof value!=='string'||!value.toLowerCase().endsWith('.json'))return null;
+ const resolved=path.resolve(value);
+ const root=lawinServerRoot.toLowerCase()+path.sep;
+ return (resolved.toLowerCase()+path.sep).startsWith(root)?resolved:null;
+}
 router.post('/launcher/lawin-profile',safe(async(req,res)=>{
   const entry=sessions.get((req.headers.authorization||'').replace(/^Bearer /,''));
   if(!entry || entry.expires<=Date.now())return res.status(401).json({message:'Please sign in again.'});
-  const basePath=typeof req.body?.basePath==='string'?req.body.basePath:'';
-  const outPath=typeof req.body?.outputPath==='string'?req.body.outputPath:'';
-  if(!basePath.endsWith('.json')||!outPath.endsWith('.json'))return res.status(400).json({message:'Profile paths are required.'});
+  const basePath=lawinJsonPath(req.body?.basePath);
+  const outPath=lawinJsonPath(req.body?.outputPath);
+  if(!basePath||!outPath)return res.status(400).json({message:'Profile paths must be .json files inside the runtime Server folder.'});
   const doc=await Profile.collection.findOne({accountId:entry.accountId});
   const snow=doc?.profiles?.athena;
   if(!snow)return res.status(404).json({message:'Profile missing.'});
@@ -691,16 +701,14 @@ router.post('/launcher/lawin-profile',safe(async(req,res)=>{
     for(const it of Object.values(items)){
       for(const sl of (it?.attributes?.slots||[])){if(sl?.equipped_item)keep.add(norm(sl.equipped_item));}
     }
-    let removed=0;
     for(const [k,it] of Object.entries(items)){
       const t=it?.templateId;
       if(!t||!COSM.test(t))continue;
       const n=norm(t);
       if(owned.has(n)||keep.has(n)||/default|dancemoves/i.test(n))continue;
-      delete items[k];removed++;
+      delete items[k];
     }
-    // Make sure every owned Snow cosmetic exists (case-insensitive match against the 28.30 ids).
-    console.log('[lawin-profile] removed '+removed+' Lawin catalog items, '+owned.size+' Snow items kept');
+    // Make sure every owned cosmetic exists (case-insensitive match against the 28.30 ids).
   }
   merged.rvn=(merged.rvn||0)+1;
   merged.commandRevision=(merged.commandRevision||0)+1;

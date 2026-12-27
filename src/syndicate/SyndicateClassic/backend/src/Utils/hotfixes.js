@@ -166,6 +166,8 @@ export const defaultruntimeoptions = `
 !DisabledFrontendNavigationTabs=ClearArray
 +DisabledFrontendNavigationTabs=(TabName="AthenaStore",TabState=EFortRuntimeOptionTabState::Hidden)
 bEnableGlobalChat=false
+; Visualize Sound Effects keeps game audio on (older seasons muted everything with it on)
+bDisableSpatializationInsteadOfMutingWhenHearingAccessibilityEnabled=true
 bEnableMexiCola=true
 bLoadDirectlyIntoLobby=true
 bEnableInGameMatchmaking=true
