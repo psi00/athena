@@ -86,7 +86,7 @@ jobs:
           3. Reproduction or what to check next.
           4. Missing information, if any.
 
-          Only report things you verified in the repository. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing. Do not add a signature or attribution footer; the workflow appends the required footer.
+          Only report things you verified in the repository. Do not narrate your steps or tool use; output only the final GitHub comment. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing. Do not add a signature or attribution footer; the workflow appends the required footer.
           EOF
           # Keep the untrusted-input-driven agent read-only. The API key is in the
           # step environment, so shell/network/external-directory access is denied.
