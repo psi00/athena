@@ -80,8 +80,8 @@ export function matchReport(match) {
 
 function countBy(list, key) { const out = {}; for (const x of list) { const k = key(x); out[k] = (out[k] || 0) + 1; } return out; }
 
-// Per-human "how they played" lines for the host's private learning webhook: readable enough to use
-// for bot tuning, PII-safe (pseudonyms become stable Player N labels within the match; no
+// Per-human "how they played" lines for the host's private learning webhook: readable enough to paste
+// back to Claude for bot tuning, PII-safe (pseudonyms become stable Player N labels within the match; no
 // names, raw ids, coordinates or chat). At most 10 lines of <=590 chars, matching the Discord limit.
 export function humanPlayLines(match) {
   const r = matchReport(match);

@@ -74,7 +74,8 @@ export async function execute(interaction) {
           );
         }
       } else {
-          // LLLLLLLLLLLLLLL
+        msg = "Nothing was changed: the account was already unbanned or no longer exists.";
+        console.log(`Unban changed nothing for: ${targetUser.username}`);
       }
     } catch (error) {
       msg = `Error updating unban status for user: ${targetUser.username} - Error: ${error.message}`;

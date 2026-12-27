@@ -67,7 +67,7 @@ export function createUploader(dir, { fetchImpl = globalThis.fetch, now = () => 
       // Same delivery as the Developer Tools test: the Dev Kit webhook if configured, else the relay.
       if (relayRetired && webhookConfig(env).kind !== 'webhook') return { skipped: 'match feed off' };
       // When a real player was in the match, send the per-human "how they played" report (pseudonymous,
-      // PII-safe) so it reaches the bot-learning channel for bot tuning - over the host's own
+      // PII-safe) so it reaches the bot-learning channel to paste back to Claude - over the host's own
       // webhook if configured, otherwise the relay, which forwards to the DISCORD_WEBHOOK secret. Bot-only
       // matches still send counts-only relayLines. The consent toggle (settings.upload) gates all of it.
       const human = humanPlayLines(m);

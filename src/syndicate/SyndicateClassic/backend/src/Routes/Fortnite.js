@@ -176,6 +176,7 @@ import fs from "fs";
 import { createRequire } from "module";
 import axios from "axios";
 import { v4 } from "uuid";
+import { pickDailyQuests } from "../Utils/syndicateDailyPick.js";
 const require = createRequire(import.meta.url);
 global.giftReceived = {};
 global.codes = [""];
@@ -209,25 +210,25 @@ app.post('/fortnite/api/game/v2/profile/*/client/ClaimQuestReward',verifyToken,a
    const doc=await Profile.collection.findOne({accountId:req.user.accountId});if(!doc?.profiles?.athena)return res.sendStatus(404);
    const p=doc.profiles.athena,base=p.rvn,coreBase=doc.profiles.common_core?.rvn,id=String(req.body?.questId||'');
    const item=p.items?.[id]||Object.values(p.items||{}).find(i=>/^quest:/i.test(i?.templateId||'')&&i.templateId.toLowerCase()===('quest:'+id).toLowerCase());
+   let applied=null;
    if(item?.attributes?.quest_state==='Completed'){
     // Pay the reward now if completion never did (a quest that reached Completed via grantQuest skipped the
     // reward sweep, so its stars/items/XP were lost). Idempotent via tilted_rewarded, so no double-grant.
     const owed=rewardOnClaim(p,item,activeSeason(p));
-    let applied=null;
     if(owed.granted){try{applied=applyProgression(doc.profiles,owed.xp||0);}catch{}} // season XP + convert stars to tiers
     item.attributes.quest_state='Claimed';item.attributes.last_state_change_time=new Date().toISOString();
-    // applyProgression already bumped athena's revision when it held the season at max; otherwise bump here.
-    if(applied&&applied.maxed){p.updated=new Date().toISOString();}else{p.rvn++;p.commandRevision++;p.updated=new Date().toISOString();}
+    // applyProgression already bumped the revision of both profiles.
+    if(!applied){p.rvn++;p.commandRevision++;}
+    p.updated=new Date().toISOString();
     // Tier rewards can include V-Bucks, which applyProgression puts on common_core.
     const filter={accountId:req.user.accountId,'profiles.athena.rvn':base},set={'profiles.athena':p};
-    if(applied){
-     const core=doc.profiles.common_core;filter['profiles.common_core.rvn']=coreBase;set['profiles.common_core']=core;
-     if(!applied.maxed){core.rvn=(core.rvn||0)+1;core.commandRevision=(core.commandRevision||0)+1;core.updated=new Date().toISOString();}
-    }
+    if(applied){filter['profiles.common_core.rvn']=coreBase;set['profiles.common_core']=doc.profiles.common_core;}
     const saved=await Profile.collection.updateOne(filter,{$set:set});
     if(!saved.matchedCount)continue;
    }
-   return res.json({profileRevision:p.rvn,profileId:'athena',profileChangesBaseRevision:base,profileChanges:[{changeType:'fullProfileUpdate',profile:p}],profileCommandRevision:p.commandRevision,serverTime:new Date().toISOString(),responseVersion:1});
+   const response=(profile,profileId,from)=>({profileRevision:profile.rvn,profileId,profileChangesBaseRevision:from,profileChanges:[{changeType:'fullProfileUpdate',profile}],profileCommandRevision:profile.commandRevision});
+   // Send common_core along, so the new V-Bucks balance shows without another QueryProfile.
+   return res.json({...response(p,'athena',base),...(applied?{multiUpdate:[response(doc.profiles.common_core,'common_core',coreBase)]}:{}),serverTime:new Date().toISOString(),responseVersion:1});
   }
   res.status(409).json({errorCode:'errors.com.syndicate.profile_busy'});
  }catch(error){next(error);}
@@ -3736,19 +3737,7 @@ app.post(
       }
 
       if (QuestCount < 3 && ShouldGiveQuest == true && Array.isArray(DailyQuestIDS) && DailyQuestIDS.length > 0) {
-        const selectedQuests = [];
-        // Fewer than three quests can be left, so draw from the ones the player does not have.
-        const candidates = DailyQuestIDS.filter(
-          (quest) =>
-            !Object.values(profile.items).some(
-              (item) =>
-                item.templateId.toLowerCase() === quest.templateId.toLowerCase()
-            )
-        );
-        while (selectedQuests.length < 3 && candidates.length > 0) {
-          const randomIndex = Math.floor(Math.random() * candidates.length);
-          selectedQuests.push(candidates.splice(randomIndex, 1)[0]);
-        }
+        const selectedQuests = pickDailyQuests(DailyQuestIDS, profile.items);
 
         for (const quest of selectedQuests) {
           const NewQuestID = v4();

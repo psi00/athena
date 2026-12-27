@@ -91,7 +91,8 @@ export async function execute(interaction) {
           );
         }
       } else {
-          // LLLLLLLLLLLLLLL
+        msg = "Nothing was changed: the account was already banned or no longer exists.";
+        console.log(`Ban changed nothing for: ${targetUser.username}`);
       }
     } catch (error) {
       msg = `Error updating ban status for user: ${targetUser.username} - Error: ${error.message}`;
