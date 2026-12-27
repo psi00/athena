@@ -1,0 +1,109 @@
+name: OpenCode PR Review
+
+on:
+  pull_request:
+    types: [opened]
+
+concurrency:
+  group: opencode-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  review:
+    # Fork PRs do not receive repository secrets; only review same-repo branches.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENCODE_MODEL: opencode-go/deepseek-v4.1-flash
+    steps:
+      - name: Check API key
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo "::error::Add an OPENCODE_API_KEY repository secret (OpenCode Go API key)."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install OpenCode
+        env:
+          OPENCODE_VERSION: 2.6.7
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$OPENCODE_VERSION"
+
+      - name: Prepare PR context
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          mkdir -p /tmp/opencode
+          jq -n \
+            --arg number "$PR_NUMBER" \
+            --arg title "$PR_TITLE" \
+            --arg body "$PR_BODY" \
+            --arg author "$PR_AUTHOR" \
+            --arg base "$BASE_REF" \
+            --arg head "$HEAD_REF" \
+            --arg url "$PR_URL" \
+            '{number: $number, title: $title, body: $body, author: $author, base: $base, head: $head, url: $url}' \
+            > /tmp/opencode/pr.json
+          cat > /tmp/opencode/prompt.txt <<'EOF'
+          You are reviewing a newly opened pull request in this repository. This is an automated, read-only review: do not edit files, commit, push, open or merge pull requests, or run destructive commands.
+
+          Read AGENTS.md first and follow the project's rules and conventions. The pull request metadata is in /tmp/opencode/pr.json. Inspect the diff with `git diff origin/<base>...HEAD` using the base branch from that file, and read the surrounding code as needed.
+
+          Focus on:
+          - correctness, likely bugs, and regressions
+          - security issues and unsafe assumptions
+          - missing tests or verification gaps
+          - violations of the repository conventions in AGENTS.md
+
+          Write a concise GitHub comment in Markdown:
+          1. Summary of what the PR changes.
+          2. Blocking issues, if any, each with file and line and why it matters.
+          3. Non-blocking suggestions.
+          4. Missing tests or verification.
+
+          Be specific and only claim what you verified from the checkout. If there are no blocking issues, say so. Do not approve or merge the PR.
+          EOF
+
+      - name: Run OpenCode review
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          opencode run --standalone --archived --auto \
+            --model "$OPENCODE_MODEL" \
+            --title "PR review #$PR_NUMBER" \
+            "$(cat /tmp/opencode/prompt.txt)" \
+            > /tmp/opencode/reply.md
+
+      - name: Post review comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -s /tmp/opencode/reply.md ]; then
+            echo "::error::OpenCode returned an empty review."
+            exit 1
+          fi
+          gh pr comment "$PR_NUMBER" --body-file /tmp/opencode/reply.md
