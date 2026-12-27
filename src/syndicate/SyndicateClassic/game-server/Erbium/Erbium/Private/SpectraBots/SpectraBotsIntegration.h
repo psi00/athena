@@ -6599,8 +6599,10 @@ namespace SpectraBots
         if(B.HasGun && !B.ThrowablesSupplied){
             if(B.ThrowableRoll<0)B.ThrowableRoll=rand()%4;
             bool Frag=B.ThrowableRoll==2 || B.ThrowableRoll==3 || Add(L"/Game/Athena/Items/Consumables/Grenade/Athena_Grenade.Athena_Grenade",3);
-            // No Boogie Bombs in Chapter 2 Season 1 (11.x); available again from Chapter 2 Season 2 onward and in 14.40-14.60 when the allowlist permits.
-            bool Dance=B.ThrowableRoll==1 || B.ThrowableRoll==3 || (VersionInfo.FortniteVersion>=11 && VersionInfo.FortniteVersion<12) || Add(L"/Game/Athena/Items/Consumables/DanceGrenade/Athena_DanceGrenade.Athena_DanceGrenade",2);
+            // No Boogie Bombs in Chapter 2 Season 1 (11.x): NoDance short-circuits the Add. Other builds,
+            // including 14.40-14.60 when the allowlist permits it, can add Athena_DanceGrenade normally.
+            const bool NoDance=VersionInfo.FortniteVersion>=11 && VersionInfo.FortniteVersion<12;
+            bool Dance=NoDance || B.ThrowableRoll==1 || B.ThrowableRoll==3 || Add(L"/Game/Athena/Items/Consumables/DanceGrenade/Athena_DanceGrenade.Athena_DanceGrenade",2);
             B.ThrowablesSupplied=Frag && Dance;
         }
         if(VersionInfo.FortniteVersion>=4.5 && B.HasGun && !B.StinkSupplied){
@@ -10060,10 +10062,10 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
     // Only what this build's loot actually drops, so a season without the item never sees a bot use it.
     inline bool BotUtilityItem(const UFortItemDefinition* Item){
         if(!Item)return false;auto N=Item->Name.ToString();
-        // 14.40: only traps actually in the v14.40 pool (Bouncer, Fire Trap); old launch/jump pads and
-        // damage spikes are vaulted and must not be picked up or dropped by bots.
+        // 14.40: only items actually in the C2S4 pool (Bouncer, Fire Trap, Shockwave Grenade); old
+        // launch/jump pads and damage spikes are vaulted and must not be picked up or dropped by bots.
         if(SyndicateIs1440Patch(VersionInfo.FortniteVersion))
-            return N.find("BouncePad")!=std::string::npos || N.find("FrostedTips")!=std::string::npos;
+            return N.find("BouncePad")!=std::string::npos || N.find("FrostedTips")!=std::string::npos || N.find("ShockGrenade")!=std::string::npos;
         if(N.find("Rift_Item")!=std::string::npos || N.find("Launch_Pad")!=std::string::npos || GrappleItemName(N))return true;
         // Bouncers, jump pads and directional jump pads are picked up and carried too (dropped on elimination).
         if(N.find("BouncePad")!=std::string::npos || N.find("Jump_Pad")!=std::string::npos)return true;
@@ -10072,7 +10074,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
     inline int SupplyCap(const UFortItemDefinition* Item){
         if(!Item)return 999;auto N=Item->Name.ToString();
         if(auto K=SyndicateSustain::FromName(N.c_str());K!=SyndicateSustain::Item::None)return SyndicateSustain::Cap(K);
-        if(BotUtilityItem(Item))return GrappleItemName(N)?1:N.find("Rift")!=std::string::npos?2:(N.find("Launch_Pad")!=std::string::npos || N.find("Jump_Pad")!=std::string::npos)?2:N.find("BouncePad")!=std::string::npos?3:5;
+        if(BotUtilityItem(Item))return GrappleItemName(N)?1:N.find("Rift")!=std::string::npos?2:(N.find("Launch_Pad")!=std::string::npos || N.find("Jump_Pad")!=std::string::npos || N.find("ShockGrenade")!=std::string::npos)?2:N.find("BouncePad")!=std::string::npos?3:5;
         return 999;
     }
     inline int* SupplyStack(Bot& B,const UFortItemDefinition* Item)

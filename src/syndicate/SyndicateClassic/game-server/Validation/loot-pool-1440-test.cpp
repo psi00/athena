@@ -143,8 +143,10 @@ int main() {
     CHECK(Syndicate1440LootAllowed("MetalItemData"), "metal untouched");
 
     // Only standard chest/floor/supply/llama groups get the allowlist; special POI tables stay intact.
-    for (const char* Group : { "Loot_AthenaTreasure", "Loot_AthenaTreasure_Red", "Loot_AthenaFloorLoot",
-                               "Loot_AthenaFloorLoot_Warmup", "Loot_AthenaSupplyDrop", "Loot_AthenaLlama" })
+    for (const char* Group : { "Loot_AthenaTreasure", "Loot_AthenaTreasure_Red", "Loot_AthenaTreasure_Blue",
+                               "Loot_AthenaTreasure_White", "Loot_AthenaTreasure_Yellow",
+                               "Loot_AthenaFloorLoot", "Loot_AthenaFloorLoot_Warmup",
+                               "Loot_AthenaSupplyDrop", "Loot_AthenaLlama" })
         CHECK(Syndicate1440StandardLootGroup(Group), Group);
     for (const char* Group : { "Loot_AthenaTreasure_Stark", "Loot_AthenaAmmoLarge", "Loot_AthenaBoss" })
         CHECK(!Syndicate1440StandardLootGroup(Group), Group);

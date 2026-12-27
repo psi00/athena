@@ -97,7 +97,7 @@ inline bool Syndicate1440VaultedItem(std::string_view Name)
         || Name.find("Spike") != std::string_view::npos
         || Name.find("Campfire") != std::string_view::npos
         || Name.find("ContextTrap") != std::string_view::npos
-        || Name == "Athena_PurpleStuff"                     // Slurp Juice (not in the C2S4 pool)
+        || Name == "Athena_PurpleStuff"                     // Chug Jug (not in the C2S4 pool)
         || Name == "Athena_Rift_Item"                       // Rift-To-Go (Chapter 1)
         || Name == "Athena_KnockGrenade"                    // Impulse Grenade (Chapter 1)
         || Name == "Athena_GasGrenade";                     // Stink Bomb (Chapter 1)
