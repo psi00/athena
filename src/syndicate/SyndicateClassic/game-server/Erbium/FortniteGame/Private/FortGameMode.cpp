@@ -2742,6 +2742,32 @@ static bool SyndicateTraceGround(const FVector& Anchor, FVector& Out)
     return Found;
 }
 
+// The 14.40 bosses run on Midas's bot data because none was found under the expected names. Write what the build does
+// have to the log once: every bot data asset, then the Marvel boss classes and sounds.
+static void SyndicateLogBossAssets(const std::vector<std::pair<std::wstring, std::wstring>>& BotData)
+{
+    int Count = 0;
+    for (auto& [Path, Asset] : BotData)
+        if (Count++ < 250) printf("[Syndicate][AITest] bot data in build: %ls\n", Path.c_str());
+    for (auto ClassName : { L"BlueprintGeneratedClass", L"FortFeedbackBank", L"SoundCue" })
+    {
+        Count = 0;
+        for (auto& [Path, Asset] : SyndicateRegistryAssets(ClassName))
+        {
+            const std::string Full = SyndicateNormToken(std::string(Path.begin(), Path.end()));
+            auto Has = [&](std::initializer_list<const char*> Words) {
+                for (auto Word : Words) if (Full.find(Word) != std::string::npos) return true;
+                return false;
+            };
+            if (!Has({ "hightower", "gasket", "tomato", "wasabi" })) continue;
+            if (!Has({ "boss", "mang", "npc", "pawn", "bot", "voice", "feedback", "vo" })) continue;
+            if (Count++ < 150) printf("[Syndicate][AITest] boss asset %ls: %ls\n", ClassName, Path.c_str());
+        }
+        printf("[Syndicate][AITest] boss assets of class %ls: %d\n", ClassName, Count);
+    }
+    fflush(stdout);
+}
+
 // Lists the build's Gasket bot data (path, normalized name) from the asset registry. False while the registry has
 // no bot data at all: it is not filled yet, so the search is tried again.
 static std::vector<std::pair<std::wstring, std::string>> SyndicateGasketBotDataPaths;
@@ -2761,7 +2787,11 @@ static bool SyndicateFindGasketBotData()
             Found.emplace_back(Path, SyndicateNormToken(std::string(Asset.begin(), Asset.end())));
             printf("[Syndicate][AITest] gasket bot data in build: %ls\n", Path.c_str());
         }
-        if (Found.empty()) printf("[Syndicate][AITest] no gasket bot data in this build\n");
+        if (Found.empty())
+        {
+            printf("[Syndicate][AITest] no gasket bot data in this build\n");
+            SyndicateLogBossAssets(Assets);
+        }
     }
     return true;
 }
