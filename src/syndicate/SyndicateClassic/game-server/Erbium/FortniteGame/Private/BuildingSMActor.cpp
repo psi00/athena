@@ -109,12 +109,6 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 					}
 				}
 			}
-			else if (std::isfinite(After) && After <= 0.f && !Actor->bActorIsBeingDestroyed && (!Actor->HasbDestroyed() || !Actor->bDestroyed))
-			{
-				// Native damage brought health to zero but did not run its death path.
-				SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
-				FinishDestroy();
-			}
 		}
 	};
 	// UWorld::GetWorld() goes through Engine->GameViewport, which is transiently null while the map

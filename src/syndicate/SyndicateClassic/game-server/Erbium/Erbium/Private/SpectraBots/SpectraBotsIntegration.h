@@ -837,7 +837,7 @@ namespace SpectraBots
             if(!Piece)return (ABuildingSMActor*)nullptr;
             Piece->InitializeKismetSpawnedBuildingActor(Piece,Owner,true,nullptr,false);
             UWorld::FinishSpawnActor(Piece,L,R);
-            Piece->bPlayerPlaced=true;Piece->bCanBeDamaged=true;                 // a real owner + team is what makes the piece replicate and
+            Piece->bPlayerPlaced=true;if(Piece->HasbCanBeDamaged())Piece->bCanBeDamaged=true;                 // a real owner + team is what makes the piece replicate and
             if(Team>=0){ Piece->Team=(uint8)Team; if(Piece->HasTeamIndex())Piece->TeamIndex=(uint8)Team; } // render on clients
             Piece->bAlwaysRelevant=true;               // and visible from any distance
             Piece->ForceNetUpdate();
@@ -993,7 +993,7 @@ namespace SpectraBots
             if(!A)return (AActor*)nullptr;
             if(Look)MapEditorWriteLook(A,*Look,true);
             if(IsBuild){
-                auto Piece=(ABuildingSMActor*)A;Piece->bPlayerPlaced=true;Piece->bCanBeDamaged=true;
+                auto Piece=(ABuildingSMActor*)A;Piece->bPlayerPlaced=true;if(Piece->HasbCanBeDamaged())Piece->bCanBeDamaged=true;
                 if(Team>=0){Piece->Team=(uint8)Team;if(Piece->HasTeamIndex())Piece->TeamIndex=(uint8)Team;}
             }
             A->bAlwaysRelevant=true;
@@ -4338,7 +4338,7 @@ namespace SpectraBots
         if (!Wall) return false;
         Wall->InitializeKismetSpawnedBuildingActor(Wall, B.Controller, true, nullptr, false);
         UWorld::FinishSpawnActor(Wall, L, R);
-        Wall->bPlayerPlaced=true;Wall->bCanBeDamaged=true; Wall->Team = B.State->TeamIndex;
+        Wall->bPlayerPlaced=true;if(Wall->HasbCanBeDamaged())Wall->bCanBeDamaged=true; Wall->Team = B.State->TeamIndex;
         if (Wall->HasTeamIndex()) Wall->TeamIndex = B.State->TeamIndex;
         Wall->ForceNetUpdate();  ++B.WallsBuilt;++B.MaterialPieces;InvalidateBotBuildRoute(B,Ramp && BuildFightSeason());
         if(Threat){++B.CombatWalls;B.SkillBuildWait=BotSkill(B).BuildInterval;}
@@ -4384,7 +4384,7 @@ namespace SpectraBots
         auto Piece=UWorld::SpawnActorUnfinished<ABuildingSMActor>(Type,L,R,B.Controller);
         if(!Piece)return false;
         Piece->InitializeKismetSpawnedBuildingActor(Piece,B.Controller,true,nullptr,false);
-        UWorld::FinishSpawnActor(Piece,L,R);Piece->bPlayerPlaced=true;Piece->bCanBeDamaged=true;Piece->Team=B.State->TeamIndex;
+        UWorld::FinishSpawnActor(Piece,L,R);Piece->bPlayerPlaced=true;if(Piece->HasbCanBeDamaged())Piece->bCanBeDamaged=true;Piece->Team=B.State->TeamIndex;
         if(Piece->HasTeamIndex())Piece->TeamIndex=B.State->TeamIndex;
         Piece->ForceNetUpdate();++B.WallsBuilt;++B.MaterialPieces;InvalidateBotBuildRoute(B);SpendBotMaterial(B);
         if(Placed)*Placed=Cell;if(Out)*Out=Piece;
@@ -4472,7 +4472,7 @@ namespace SpectraBots
         TSubclassOf<AActor> NewClass;NewClass.ClassPtr=Type;
         auto Replace=(ABuildingSMActor*(*)(ABuildingSMActor*,unsigned int,TSubclassOf<AActor>,unsigned int,int,bool,AFortPlayerControllerAthena*))ReplaceBuildingActor_;
         auto Edited=Replace(Piece,1,NewClass,Piece->CurrentBuildingLevel,0,false,B.Controller);
-        if(Edited){Edited->bPlayerPlaced=true;Edited->bCanBeDamaged=true;Edited->Team=B.State->TeamIndex;if(Edited->HasTeamIndex())Edited->TeamIndex=B.State->TeamIndex;Edited->ForceNetUpdate();InvalidateBotBuildRoute(B);
+        if(Edited){Edited->bPlayerPlaced=true;if(Edited->HasbCanBeDamaged())Edited->bCanBeDamaged=true;Edited->Team=B.State->TeamIndex;if(Edited->HasTeamIndex())Edited->TeamIndex=B.State->TeamIndex;Edited->ForceNetUpdate();InvalidateBotBuildRoute(B);
             ++StatEdits;AppendBotLog((std::string("edit: ")+What+" -> "+Used+"\n").c_str());}
         EndBotBuild(B);
         return Edited;
@@ -5265,7 +5265,7 @@ namespace SpectraBots
         if(!BotCanReachBuild(B,Face>=4?Cell:L) || !BeginBotBuild(B))return false;
         auto Piece=UWorld::SpawnActorUnfinished<ABuildingSMActor>(Type,L,R,B.Controller);if(!Piece)return false;
         Piece->InitializeKismetSpawnedBuildingActor(Piece,B.Controller,true,nullptr,false);
-        UWorld::FinishSpawnActor(Piece,L,R);Piece->bPlayerPlaced=true;Piece->bCanBeDamaged=true;Piece->Team=B.State->TeamIndex;
+        UWorld::FinishSpawnActor(Piece,L,R);Piece->bPlayerPlaced=true;if(Piece->HasbCanBeDamaged())Piece->bCanBeDamaged=true;Piece->Team=B.State->TeamIndex;
         if(Piece->HasTeamIndex())Piece->TeamIndex=B.State->TeamIndex;
         Piece->ForceNetUpdate();++B.WallsBuilt;++B.MaterialPieces;B.RevivePieces[Face]=Piece;return true;
     }
@@ -6083,7 +6083,7 @@ namespace SpectraBots
         auto Piece=UWorld::SpawnActorUnfinished<ABuildingSMActor>(Type,L,Rot,B.Controller);
         if(!Piece)return false;
         Piece->InitializeKismetSpawnedBuildingActor(Piece,B.Controller,true,nullptr,false);
-        UWorld::FinishSpawnActor(Piece,L,Rot);Piece->bPlayerPlaced=true;Piece->bCanBeDamaged=true;Piece->Team=B.State->TeamIndex;
+        UWorld::FinishSpawnActor(Piece,L,Rot);Piece->bPlayerPlaced=true;if(Piece->HasbCanBeDamaged())Piece->bCanBeDamaged=true;Piece->Team=B.State->TeamIndex;
         if(Piece->HasTeamIndex())Piece->TeamIndex=B.State->TeamIndex;
         Piece->ForceNetUpdate();++B.WallsBuilt;++B.MaterialPieces;++StatBuildOk;B.BuildFailStreak=0;InvalidateBotBuildRoute(B);SpendBotMaterial(B);
         B.DownRampCell=Cell;B.DownRampYaw=Yaw;B.DownRampTime=8.f;
@@ -6309,7 +6309,7 @@ namespace SpectraBots
             if(FX*(P.X-L.X)+FY*(P.Y-L.Y)<0)R.Yaw+=180.f;}
         auto Trap=SpawnBotTrapGuarded(Cls,L,R,B.Controller);
         if(!Trap){AppendBotLog("trap: placement failed\n");return false;}
-        Trap->bPlayerPlaced=true;Trap->bCanBeDamaged=true;Trap->Team=B.State->TeamIndex;if(Trap->HasTeamIndex())Trap->TeamIndex=B.State->TeamIndex;
+        Trap->bPlayerPlaced=true;if(Trap->HasbCanBeDamaged())Trap->bCanBeDamaged=true;Trap->Team=B.State->TeamIndex;if(Trap->HasTeamIndex())Trap->TeamIndex=B.State->TeamIndex;
         if(auto O=Trap->GetOffset("AttachedTo");O!=uint32(-1))GetFromOffset<ABuildingSMActor*>(Trap,O)=Wall;
         Trap->ForceNetUpdate();--Slot->second;
         AppendBotLog("trap: placed a damage trap on the box wall facing the opponent\n");
@@ -9431,7 +9431,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                     TSubclassOf<AActor> NewClass;NewClass.ClassPtr=Type;
                     auto Replace=(ABuildingSMActor*(*)(ABuildingSMActor*,unsigned int,TSubclassOf<AActor>,unsigned int,int,bool,AFortPlayerControllerAthena*))ReplaceBuildingActor_;
                     auto Edited=Replace(Wall,1,NewClass,Wall->CurrentBuildingLevel,0,false,B.Controller);
-                    if(Edited){Edited->bPlayerPlaced=true;Edited->bCanBeDamaged=true;Edited->Team=B.State->TeamIndex;if(Edited->HasTeamIndex())Edited->TeamIndex=B.State->TeamIndex;Edited->ForceNetUpdate();B.ProbeTime=0;B.HeadingHold=0;AppendBotLog("navigation: edited team wall into an escape arch\n");return true;}
+                    if(Edited){Edited->bPlayerPlaced=true;if(Edited->HasbCanBeDamaged())Edited->bCanBeDamaged=true;Edited->Team=B.State->TeamIndex;if(Edited->HasTeamIndex())Edited->TeamIndex=B.State->TeamIndex;Edited->ForceNetUpdate();B.ProbeTime=0;B.HeadingHold=0;AppendBotLog("navigation: edited team wall into an escape arch\n");return true;}
                 }
             }
         }
@@ -9609,7 +9609,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
             if(!BeginBotBuild(B))return false;
             auto Wall=UWorld::SpawnActorUnfinished<ABuildingSMActor>(Type,B.WallTakeLocation,B.WallTakeRotation,B.Controller);if(!Wall)return false;
             Wall->InitializeKismetSpawnedBuildingActor(Wall,B.Controller,true,nullptr,false);UWorld::FinishSpawnActor(Wall,B.WallTakeLocation,B.WallTakeRotation);
-            Wall->bPlayerPlaced=true;Wall->bCanBeDamaged=true;Wall->Team=B.State->TeamIndex;if(Wall->HasTeamIndex())Wall->TeamIndex=B.State->TeamIndex;Wall->ForceNetUpdate();
+            Wall->bPlayerPlaced=true;if(Wall->HasbCanBeDamaged())Wall->bCanBeDamaged=true;Wall->Team=B.State->TeamIndex;if(Wall->HasTeamIndex())Wall->TeamIndex=B.State->TeamIndex;Wall->ForceNetUpdate();
             B.ClaimedAttackWall=Wall;B.WallTakeWait=B.Skill==3?.45f:.9f;++B.WallsBuilt;++B.MaterialPieces;InvalidateBotBuildRoute(B);
             SpendBotMaterial(B);AppendBotLog("wall take: placed owned wall in vacated slot\n");return true;
         }
@@ -9619,7 +9619,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         auto Name=N.substr(0,Pos)+"_ArchwayLarge_C";auto Type=FindClass(Name.c_str());if(!Type){Name=N.substr(0,Pos)+"_WindowC_C";Type=FindClass(Name.c_str());}if(!Type || !BeginBotBuild(B,true))return false;
         TSubclassOf<AActor> NewClass;NewClass.ClassPtr=Type;auto Replace=(ABuildingSMActor*(*)(ABuildingSMActor*,unsigned int,TSubclassOf<AActor>,unsigned int,int,bool,AFortPlayerControllerAthena*))ReplaceBuildingActor_;
         auto Edited=Replace(Wall,1,NewClass,Wall->CurrentBuildingLevel,0,false,B.Controller);
-        if(Edited){Edited->bPlayerPlaced=true;Edited->bCanBeDamaged=true;Edited->Team=B.State->TeamIndex;if(Edited->HasTeamIndex())Edited->TeamIndex=B.State->TeamIndex;Edited->ForceNetUpdate();EndBotBuild(B);B.WallAttackTime=3.f;B.WallAttackEnemy=B.Enemy;B.CombatSense=3.f;B.Target=B.Enemy.Get()->K2_GetActorLocation();B.Pursuing=true;B.BuildCooldown=3.f;AppendBotLog("wall take: edited owned wall; reacquiring opponent\n");}
+        if(Edited){Edited->bPlayerPlaced=true;if(Edited->HasbCanBeDamaged())Edited->bCanBeDamaged=true;Edited->Team=B.State->TeamIndex;if(Edited->HasTeamIndex())Edited->TeamIndex=B.State->TeamIndex;Edited->ForceNetUpdate();EndBotBuild(B);B.WallAttackTime=3.f;B.WallAttackEnemy=B.Enemy;B.CombatSense=3.f;B.Target=B.Enemy.Get()->K2_GetActorLocation();B.Pursuing=true;B.BuildCooldown=3.f;AppendBotLog("wall take: edited owned wall; reacquiring opponent\n");}
         return Edited!=nullptr;
     }
 
