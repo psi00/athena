@@ -20,7 +20,7 @@ static const UFortItemDefinition* LateGameLoad(const wchar_t* Path)
         Item = FindObject<UFortItemDefinition>(Path);
         if (!Item)
             Item = (const UFortItemDefinition*)SDK::StaticLoadObject(Path, UFortItemDefinition::StaticClass());
-        // 14.40: late-game bots only get items from the season's real loot pool (no old traps, Slurp Juice, etc.).
+        // 14.40: late-game bots only get items from the season's real loot pool (no old traps, Chug Jug, etc.).
         if (Item && SyndicateIs1440Patch(VersionInfo.FortniteVersion) && !Syndicate1440LootAllowed(Item->Name.ToString().c_str()))
             Item = nullptr;
     }
@@ -163,8 +163,8 @@ FLateGameItem LateGame::GetShotgun()
         }
         else
         {
-            Shotguns.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_SR_Ore_T03.WID_Shotgun_Standard_Athena_SR_Ore_T03")));
-            Shotguns.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_VR_Ore_T03.WID_Shotgun_Standard_Athena_VR_Ore_T03")));
+            Shotguns.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_SR_Ore_T03.WID_Shotgun_Standard_Athena_SR_Ore_T03")));
+            Shotguns.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_VR_Ore_T03.WID_Shotgun_Standard_Athena_VR_Ore_T03")));
         }
     }
 
@@ -213,8 +213,8 @@ FLateGameItem LateGame::GetAssaultRifle()
                 AssaultRifles.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/ChronoWeaponGameplay/Items/PanRifle/WID_Assault_Chrono_Pan_Rifle_Athena_VR.WID_Assault_Chrono_Pan_Rifle_Athena_VR")));
             }
 
-            AssaultRifles.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_SR_Ore_T03.WID_Assault_AutoHigh_Athena_SR_Ore_T03")));
-            AssaultRifles.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_VR_Ore_T03.WID_Assault_AutoHigh_Athena_VR_Ore_T03")));
+            AssaultRifles.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_SR_Ore_T03.WID_Assault_AutoHigh_Athena_SR_Ore_T03")));
+            AssaultRifles.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_VR_Ore_T03.WID_Assault_AutoHigh_Athena_VR_Ore_T03")));
         }
         else if (VersionInfo.FortniteVersion >= 19.00 && VersionInfo.FortniteVersion <= 22.40)
         {

@@ -391,13 +391,19 @@ static UObject* SyndicateParadoxStwWeapon(UObject* Original)
 void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SDK::FName Package, int i, FName TierGroup, int WorldLevel, ABuildingContainer* Container)
 {
 	TArray<FFortLootPackageData*> LPGroups{};
+	const std::string TierGroupName = TierGroup.ToString().c_str();
+	const bool Is1440 = SyndicateIs1440Patch(VersionInfo.FortniteVersion);
+	const bool Standard1440 = Is1440 && Syndicate1440StandardLootGroup(TierGroupName);
 
-	if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+	if (Is1440)
 	{
 		static std::unordered_set<std::string> Seen1440Groups;
-		const std::string GroupName = TierGroup.ToString().c_str();
-		if (Seen1440Groups.insert(GroupName).second)
-			printf("[SyndicateLoot] 14.40 tier group=%s standard=%d\n", GroupName.c_str(), int(Syndicate1440StandardLootGroup(GroupName)));
+		if (Seen1440Groups.insert(TierGroupName).second)
+		{
+			printf("[SyndicateLoot] 14.40 tier group=%s standard=%d\n", TierGroupName.c_str(), int(Standard1440));
+			if (!Standard1440 && TierGroupName.rfind("Loot_Athena", 0) == 0 && TierGroupName.find("Ammo") == std::string::npos)
+				printf("[SyndicateLoot] 14.40 WARNING unclassified Loot_Athena tier group=%s\n", TierGroupName.c_str());
+		}
 	}
 
 	for (auto const& Val : LootPackageMap[SyndicateLootKey(Package)])
@@ -427,10 +433,8 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
         if (SyndicateVaultedThisSeason(Val->ItemDefinition.Get()) || (VersionInfo.FortniteVersion >= 10 && VersionInfo.FortniteVersion < 11 && Val->LootPackageCall.ToString().find("SlugFire") != std::string::npos)) continue;
         // 14.40-14.60 (C2S4): vaulted/old items never roll anywhere; standard chest/floor/supply/llama
         // groups are additionally restricted to the curated season pool.
-        if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+        if (Is1440)
         {
-            const std::string GroupName = TierGroup.ToString().c_str();
-            const bool StandardGroup = Syndicate1440StandardLootGroup(GroupName);
             auto Def = Val->ItemDefinition.Get();
             if (!Def)
             {
@@ -438,13 +442,13 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
                 // nothing; skip them so 14.40 rolls keep their effective drop counts. Package calls
                 // recurse and are filtered at their leaf item rows; special tables may use null rows
                 // as deliberate "nothing" weights, so leave them alone.
-                if (StandardGroup && Val->LootPackageCall.Num() <= 1) continue;
+                if (Standard1440 && Val->LootPackageCall.Num() <= 1) continue;
             }
             else
             {
                 const std::string Name = Def->Name.ToString().c_str();
                 if (Syndicate1440VaultedItem(Name)) continue;
-                if (StandardGroup && !Syndicate1440LootAllowed(Name))
+                if (Standard1440 && !Syndicate1440LootAllowed(Name))
                     continue;
             }
         }
@@ -452,7 +456,13 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 	}
 
 	if (LPGroups.Num() == 0)
+	{
+		// 14.40 standard groups: if this category filtered down to nothing, retry across the other
+		// categories in the same package instead of losing the drop slot.
+		if (i != -1 && Standard1440)
+			return SetupLDSForPackage(LootDrops, Package, -1, TierGroup, WorldLevel, Container);
 		return;
+	}
 
 	auto LootPackage = PickWeighted(LPGroups, [](float Total)
 		{ return ((float)rand() / 32767.f) * Total; });
