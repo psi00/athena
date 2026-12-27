@@ -1,0 +1,233 @@
+name: OpenCode Command
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+concurrency:
+  group: opencode-command-${{ github.event.comment.id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  command:
+    if: |
+      github.event.comment.user.type != 'Bot' &&
+      (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR') &&
+      (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENCODE_MODEL: opencode-go/deepseek-v4.1-flash
+      EVENT_NAME: ${{ github.event_name }}
+      REPOSITORY: ${{ github.repository }}
+      ISSUE_COMMENT_TARGET: ${{ github.event.issue.number }}
+      REVIEW_PR: ${{ github.event.pull_request.number }}
+      ISSUE_TITLE: ${{ github.event.issue.title }}
+      ISSUE_BODY: ${{ github.event.issue.body }}
+      ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+      ISSUE_URL: ${{ github.event.issue.html_url }}
+    steps:
+      - name: Check API key
+        id: api_key
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -n "$OPENCODE_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::OPENCODE_API_KEY secret is not set; skipping OpenCode command."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Match command
+        id: command
+        if: steps.api_key.outputs.present == 'true'
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          if printf '%s\n' "$COMMENT_BODY" | grep -Eq '(^|[[:space:]])/(oc|opencode)([[:space:]]|$)'; then
+            echo "triggered=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "triggered=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Comment did not contain /oc or /opencode."
+          fi
+
+      - name: Resolve target
+        id: target
+        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request_review_comment" ]; then
+            mode=pr
+            number="$REVIEW_PR"
+          else
+            number="$ISSUE_COMMENT_TARGET"
+            if gh pr view "$number" --repo "$REPOSITORY" --json number >/dev/null 2>&1; then
+              mode=pr
+            else
+              mode=issue
+            fi
+          fi
+          if [ "$mode" = "pr" ]; then
+            ref="refs/pull/${number}/head"
+          else
+            ref="dev"
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Configure git for sha256 repository
+        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Checkout repository
+        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.target.outputs.ref }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install OpenCode
+        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        env:
+          OPENCODE_VERSION: 2.6.7
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$OPENCODE_VERSION"
+
+      - name: Prepare command context
+        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.target.outputs.mode }}
+          TARGET_NUMBER: ${{ steps.target.outputs.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          REVIEW_PATH: ${{ github.event.comment.path }}
+          REVIEW_LINE: ${{ github.event.comment.line }}
+        run: |
+          mkdir -p /tmp/opencode
+          rm -rf .opencode .opencode.json .opencode.jsonc opencode.json opencode.jsonc .opencode-context
+          mkdir -p .opencode-context
+          if [ "$MODE" = "pr" ]; then
+            gh pr view "$TARGET_NUMBER" --repo "$REPOSITORY" --json number,title,body,author,baseRefName,headRefName,url > /tmp/opencode/pr-raw.json
+            jq \
+              --arg trigger "$COMMENT_BODY" \
+              --arg trigger_author "$COMMENT_AUTHOR" \
+              --arg review_path "$REVIEW_PATH" \
+              --arg review_line "$REVIEW_LINE" \
+              '. + {trigger_comment: $trigger, trigger_author: $trigger_author, review_path: $review_path, review_line: $review_line}' \
+              /tmp/opencode/pr-raw.json > .opencode-context/pr.json
+            gh pr diff "$TARGET_NUMBER" --repo "$REPOSITORY" > .opencode-context/pr.diff
+            cat > /tmp/opencode/prompt.txt <<'EOF'
+          You are responding to an `/oc` command on a pull request in this repository. This is an automated, read-only response: do not edit files, commit, push, open or merge pull requests, or run destructive commands.
+
+          Read AGENTS.md first and follow the project's rules and conventions. The pull request metadata, including the triggering comment, is in .opencode-context/pr.json and the full diff is in .opencode-context/pr.diff. Read those files and surrounding repository files directly. Shell commands are disabled in this CI run.
+
+          The triggering comment is the instruction. If it only contains the trigger (`/oc` or `/opencode`), review the pull request and write a concise GitHub comment in Markdown:
+          1. Summary of what the PR changes.
+          2. Blocking issues, if any, each with file and line and why it matters.
+          3. Non-blocking suggestions.
+          4. Missing tests or verification.
+
+          If the comment asks a specific question or requests a focused review; answer that directly using the diff and codebase, with file and line references where relevant.
+
+          Be specific and only claim what you verified from the checkout. If there are no blocking issues, say so. Do not approve or merge the PR. Do not add a signature or attribution footer; the workflow appends the required footer.
+          EOF
+          else
+            jq -n \
+              --arg number "$TARGET_NUMBER" \
+              --arg title "$ISSUE_TITLE" \
+              --arg body "$ISSUE_BODY" \
+              --arg author "$ISSUE_AUTHOR" \
+              --arg url "$ISSUE_URL" \
+              --arg trigger "$COMMENT_BODY" \
+              --arg trigger_author "$COMMENT_AUTHOR" \
+              '{number: $number, title: $title, body: $body, author: $author, url: $url, trigger_comment: $trigger, trigger_author: $trigger_author}' \
+              > .opencode-context/issue.json
+            cat > /tmp/opencode/prompt.txt <<'EOF'
+          You are responding to an `/oc` command on a GitHub issue in this repository. This is an automated, read-only response: do not edit files, commit, push, or open or merge pull requests.
+
+          Read AGENTS.md first. The issue metadata, including the triggering comment, is in .opencode-context/issue.json. Read that file and search the repository and relevant code directly. Shell commands are disabled in this CI run.
+
+          The triggering comment is the instruction. If it only contains the trigger (`/oc` or `/opencode`), investigate the issue and write a concise GitHub comment in Markdown:
+          1. What you found, with file paths and symbols.
+          2. Likely cause or current best hypothesis; say clearly when uncertain.
+          3. Reproduction or what to check next.
+          4. Missing information, if any.
+
+          If the comment asks a specific question or requests a focused investigation, answer that directly using the repository.
+
+          Only report things you verified in the repository. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing. Do not add a signature or attribution footer; the workflow appends the required footer.
+          EOF
+          fi
+          # Keep the untrusted-input-driven agent read-only. The API key is in the
+          # step environment, so shell/network/external-directory access is denied.
+          mkdir -p "$HOME/.config/opencode"
+          cat > "$HOME/.config/opencode/opencode.json" <<'EOF'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "permissions": [
+              { "action": "shell", "resource": "*", "effect": "deny" },
+              { "action": "edit", "resource": "*", "effect": "deny" },
+              { "action": "webfetch", "resource": "*", "effect": "deny" },
+              { "action": "websearch", "resource": "*", "effect": "deny" },
+              { "action": "external_directory", "resource": "*", "effect": "deny" },
+              { "action": "execute", "resource": "*", "effect": "deny" }
+            ]
+          }
+          EOF
+
+      - name: Run OpenCode command
+        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          MODE: ${{ steps.target.outputs.mode }}
+          TARGET_NUMBER: ${{ steps.target.outputs.number }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = "pr" ]; then
+            title="PR review #$TARGET_NUMBER"
+          else
+            title="Issue investigation #$TARGET_NUMBER"
+          fi
+          opencode run --standalone --archived --auto \
+            --model "$OPENCODE_MODEL" \
+            --title "$title" \
+            "$(cat /tmp/opencode/prompt.txt)" \
+            > /tmp/opencode/reply.md
+
+      - name: Post response
+        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.target.outputs.mode }}
+          TARGET_NUMBER: ${{ steps.target.outputs.number }}
+          COMMENT_ID: ${{ github.event.comment.in_reply_to_id || github.event.comment.id }}
+        run: |
+          if [ ! -s /tmp/opencode/reply.md ]; then
+            echo "::error::OpenCode returned an empty response."
+            exit 1
+          fi
+          {
+            cat /tmp/opencode/reply.md
+            printf '\n\n---\n\n*Generated by OpenCode using %s*\n' "${OPENCODE_MODEL#*/}"
+          } > /tmp/opencode/comment.md
+          if [ "$EVENT_NAME" = "pull_request_review_comment" ]; then
+            jq -n --rawfile body /tmp/opencode/comment.md '{body: $body}' \
+              | gh api -X POST "repos/$REPOSITORY/pulls/$TARGET_NUMBER/comments/$COMMENT_ID/replies" --input - >/dev/null
+          elif [ "$MODE" = "pr" ]; then
+            gh pr comment "$TARGET_NUMBER" --repo "$REPOSITORY" --body-file /tmp/opencode/comment.md
+          else
+            gh issue comment "$TARGET_NUMBER" --repo "$REPOSITORY" --body-file /tmp/opencode/comment.md
+          fi
