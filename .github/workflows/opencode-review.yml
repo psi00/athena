@@ -95,7 +95,7 @@ jobs:
           3. Non-blocking suggestions.
           4. Missing tests or verification.
 
-          Be specific and only claim what you verified from the checkout. If there are no blocking issues, say so. Do not approve or merge the PR. Do not add a signature or attribution footer; the workflow appends the required footer.
+          Be specific and only claim what you verified from the checkout. Do not narrate your steps or tool use; output only the final GitHub comment. If there are no blocking issues, say so. Do not approve or merge the PR. Do not add a signature or attribution footer; the workflow appends the required footer.
           EOF
           # Keep the untrusted-input-driven agent read-only. The API key is in the
           # step environment, so shell/network/external-directory access is denied.

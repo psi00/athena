@@ -128,7 +128,7 @@ jobs:
 
           If the comment asks a question, makes a specific review request, or gives an instruction, address that directly using the diff and codebase, with file and line references where relevant.
 
-          Be specific and only claim what you verified from the checkout. If there are no blocking issues, say so. Do not approve or merge the PR. Do not add a signature or attribution footer; the workflow appends the required footer.
+          Be specific and only claim what you verified from the checkout. Do not narrate your steps or tool use; output only the final GitHub comment. If there are no blocking issues, say so. Do not approve or merge the PR. Do not add a signature or attribution footer; the workflow appends the required footer.
           EOF
           else
             jq -n \
@@ -154,7 +154,7 @@ jobs:
 
           If the comment asks a specific question, follows up, or requests a focused investigation, answer that directly using the repository.
 
-          Only report things you verified in the repository. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing. Do not add a signature or attribution footer; the workflow appends the required footer.
+          Only report things you verified in the repository. Do not narrate your steps or tool use; output only the final GitHub comment. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing. Do not add a signature or attribution footer; the workflow appends the required footer.
           EOF
           fi
           # Keep the untrusted-input-driven agent read-only. The API key is in the
