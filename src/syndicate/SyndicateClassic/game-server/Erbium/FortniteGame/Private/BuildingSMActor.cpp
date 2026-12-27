@@ -78,6 +78,11 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 		}
 	}
 	const float HealthBeforeOG = (Actor && !Actor->bActorIsBeingDestroyed) ? Actor->GetHealth() : -1.f;
+	auto FinishDestroy = [&]() {
+		if (!Actor || Actor->bActorIsBeingDestroyed) return;
+		if (Actor->HasbDestroyed()) Actor->bDestroyed = true;
+		Actor->K2_DestroyActor();
+	};
 	auto ForwardOG = [&]() {
 		OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
 		if (VersionInfo.FortniteVersion >= 13.f && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f && HealthBeforeOG > 1.f)
@@ -97,8 +102,18 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 					static int FallbackLogs = 0;
 					if (FallbackLogs++ < 20) { printf("[Syndicate] OnDamageServer health fallback %.0f -> %.0f (dmg %.1f)\n", HealthBeforeOG, Next, Damage); fflush(stdout); }
 					if (SyndicateSetBuildingHealth(Actor, Next) && Next <= 0.f)
-						SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
+					{
+						if (!Actor->HasbDestroyed() || !Actor->bDestroyed)
+							SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
+						FinishDestroy();
+					}
 				}
+			}
+			else if (std::isfinite(After) && After <= 0.f && !Actor->bActorIsBeingDestroyed && (!Actor->HasbDestroyed() || !Actor->bDestroyed))
+			{
+				// Native damage brought health to zero but did not run its death path.
+				SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
+				FinishDestroy();
 			}
 		}
 	};
@@ -107,11 +122,17 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 	// used to crash here reading World->GameState (access violation at 0x118).
 	auto World = UWorld::GetWorld();
 	if (!World)
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	auto GameState = ((AFortGameStateAthena*)World->GameState);
 	auto GameMode = ((AFortGameMode*)World->AuthorityGameMode);
 	if (!GameMode || !GameState)
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	auto Controller = (AFortPlayerControllerAthena*)InstigatedBy;
 
 	/*auto bIsWeakspot = Damage == 100.f && Actor->IsA<ABuildingSMActor>() && DamageCauser->IsA<AFortWeapon>() && ((AFortWeapon*)DamageCauser)->WeaponData->IsA(UFortWeaponMeleeItemDefinition::StaticClass());
@@ -150,9 +171,15 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 	}
 
 	if (!InstigatedBy || !Actor->IsA<ABuildingSMActor>() || Actor->bPlayerPlaced || Actor->GetHealth() == 1 || (Actor->HasbAllowResourceDrop() && !Actor->bAllowResourceDrop))
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	if (!DamageCauser || !DamageCauser->IsA<AFortWeapon>() || !((AFortWeapon*)DamageCauser)->WeaponData->IsA(UFortWeaponMeleeItemDefinition::StaticClass()))
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 
 	// No harvesting from inside a vehicle (a Baller driver could swing the pickaxe through the ball and collect
 	// materials). The hit does nothing.
@@ -166,7 +193,10 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 
 	auto Resource = UFortKismetLibrary::K2_GetResourceItemDefinition(Actor->ResourceType);
 	if (!Resource)
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	auto MaxMat = Resource->GetMaxStackSize();
 
 	
