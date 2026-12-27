@@ -2754,8 +2754,8 @@ static void SyndicateSpawnGasketBosses()
         bool Alive = false;
         for (auto& R : SyndicateHenchmen)
         {
-            if (!R.Pawn || R.Pawn->bActorIsBeingDestroyed) continue;
             if (R.World && R.World != World) continue;
+            if (!R.Pawn || R.Pawn->bActorIsBeingDestroyed) continue;
             if (SyndicateNormToken(R.BossKey) == TargetKey) { Alive = true; break; }
             if (auto PS = (AFortPlayerStateAthena*)R.Pawn->PlayerState)
                 if (auto Fn = PS->GetFunction("GetPlayerName"))
@@ -2772,7 +2772,7 @@ static void SyndicateSpawnGasketBosses()
                     auto PawnOff = PC->GetOffset("Pawn");
                     if (PawnOff == uint32(-1)) continue;
                     auto P = (AFortPlayerPawnAthena*)GetFromOffset<AActor*>(PC, PawnOff);
-                    if (!P) continue;
+                    if (!P || P->bActorIsBeingDestroyed) continue;
                     std::string Candidate = P->Class ? std::string(P->Class->Name.ToString().c_str()) : "";
                     if (auto PS = (AFortPlayerStateAthena*)P->PlayerState)
                         if (auto Fn = PS->GetFunction("GetPlayerName"))
