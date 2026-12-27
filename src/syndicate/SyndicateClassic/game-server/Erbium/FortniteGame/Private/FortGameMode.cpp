@@ -25,12 +25,15 @@ bool SyndicateListening = false; // also set by the map-load Listen hook (Misc.c
 #include <unordered_map>
 #include <thread>
 #include "../../Erbium/Public/Misc.h"
+#include "../../Erbium/Public/SyndicateSeasonAssets.h"
 #include "../../Erbium/Public/Events.h"
 #include "../Public/BattleRoyaleGamePhaseLogic.h"
 #include "../Public/FortAthenaCreativePortal.h"
 #include "../Public/SyndicateQuickbarTrace.h"
 #include "../Public/FortPhysicsPawn.h"
 #include <objbase.h>
+
+extern uint64_t ApplyCharacterCustomization;
 
 // Native 12.50 henchman test heartbeat. It proves the manager-spawned bot exists in the
 // world, moves, and takes damage, even when the player is not standing next to it.
@@ -62,6 +65,7 @@ struct SyndicateDropItem
 struct SyndicateHenchmanRecord
 {
     AFortPlayerPawnAthena* Pawn = nullptr;
+    UWorld* World = nullptr;
     UObject* BotData = nullptr;
     AActor* PatrolPath = nullptr;
     UFortItemDefinition* WeaponDef = nullptr;
@@ -93,6 +97,8 @@ struct SyndicateHenchmanRecord
     TWeakObjectPtr<AFortPlayerPawnAthena> ForcedTarget;
     ULONGLONG ForcedTargetUntil = 0;
     std::string BossKey;
+    // Item names this boss drops instead of its startup inventory; each entry lists fallbacks.
+    std::vector<std::vector<std::string>> BossLoot;
 };
 static UFortItemDefinition* SyndicateLastHenchmanWeapon = nullptr;
 static int SyndicateNativeSpawnerCount = 0;
@@ -787,7 +793,9 @@ static void SyndicateApplyMangAnim(AFortPlayerPawnAthena* P);
 static AFortPlayerPawnAthena* SyndicateSpawnExtraHenchman(
     UFortServerBotManagerAthena* BotManager, UObject* BotData,
     const FVector& Location, const FRotator& Rotation, AActor* PatrolPath,
-    AFortGameMode* GameMode, AActor* GameState, int HumanTeam)
+    AFortGameMode* GameMode, AActor* GameState, int HumanTeam,
+    const wchar_t* OutfitPath = nullptr, const char* BossKeyOverride = nullptr,
+    const wchar_t* DisplayNameOverride = nullptr)
 {
     if (!BotManager || !BotData) return nullptr;
     auto Fn = BotManager->GetFunction("SpawnBot");
@@ -931,6 +939,82 @@ static AFortPlayerPawnAthena* SyndicateSpawnExtraHenchman(
     }
 
     SyndicateSetHenchmanName(State, PC);
+    if (DisplayNameOverride && *DisplayNameOverride && State)
+    {
+        FString Override(DisplayNameOverride);
+        if (auto Off = State->GetOffset("PlayerNamePrivate"); Off != uint32(-1))
+            GetFromOffset<FString>(State, Off) = Override;
+        if (auto Off = State->GetOffset("PlayerNameCustomOverride"); Off != uint32(-1))
+            GetFromOffset<FText>(State, Off) = UKismetTextLibrary::Conv_StringToText(Override);
+        if (auto Fn = State->GetFunction("OnRep_PlayerName")) State->ProcessEvent(Fn, nullptr);
+        if (PC)
+        {
+            if (auto Off = PC->GetOffset("BotPlayerName"); Off != uint32(-1))
+                GetFromOffset<FString>(PC, Off) = Override;
+            if (auto Off = PC->GetOffset("BotPlayerNameWithSkillRating"); Off != uint32(-1))
+                GetFromOffset<FString>(PC, Off) = Override;
+            if (auto Off = PC->GetOffset("BotIDSuffix"); Off != uint32(-1))
+                GetFromOffset<FString>(PC, Off) = FString(L"");
+        }
+        State->ForceNetUpdate();
+    }
+    if (OutfitPath && *OutfitPath && State)
+    {
+        auto Outfit = (UAthenaCharacterItemDefinition*)StaticLoadObject(OutfitPath, UAthenaCharacterItemDefinition::StaticClass());
+        auto Hero = Outfit ? Outfit->HeroDefinition : nullptr;
+        if (Hero)
+        {
+            const UObject* Selected[6]{};
+            for (auto& SoftSpec : Hero->Specializations)
+            {
+                auto Spec = SoftSpec.Get(); if (!Spec) continue;
+                for (auto& SoftPart : Spec->CharacterParts)
+                {
+                    auto Part = SoftPart.Get();
+                    if (Part && Part->CharacterPartType < 6) Selected[Part->CharacterPartType] = Part;
+                }
+            }
+            int Applied = 0;
+            for (int P = 0; P < 6; ++P) if (Selected[P]) ++Applied;
+            if (Applied > 0)
+            {
+                if (State->HasHeroType()) State->HeroType = Hero;
+                uint32 PartsOff = State->GetOffset("CharacterParts", 0x100000);
+                if (PartsOff != uint32(-1))
+                {
+                    auto Struct = FindStruct("CustomCharacterParts");
+                    auto Inner = Struct ? Struct->GetOffset("Parts") : uint32(-1);
+                    PartsOff = Inner == uint32(-1) ? uint32(-1) : PartsOff + Inner;
+                }
+                else
+                {
+                    PartsOff = State->GetOffset("CharacterParts");
+                    if (PartsOff == uint32(-1)) PartsOff = State->GetOffset("LocalCharacterParts");
+                }
+                if (PartsOff != uint32(-1))
+                {
+                    auto& Parts = GetFromOffset<const UObject*[6]>(State, PartsOff);
+                    for (int P = 0; P < 6; ++P) if (Selected[P]) Parts[P] = Selected[P];
+                    if (auto Rep = State->GetFunction("OnRep_CharacterParts"))
+                        if (Rep->GetParamsNamed().Size == 0) State->ProcessEvent(Rep, nullptr);
+                }
+                UFortKismetLibrary::UpdatePlayerCustomCharacterPartsVisualization(State);
+                if (!UFortKismetLibrary::UpdatePlayerCustomCharacterPartsVisualization__Ptr && ApplyCharacterCustomization)
+                    ((void (*)(AActor*, AActor*))ApplyCharacterCustomization)(State, NewPawn);
+                // Apply last: customization can restore the controller's default parts.
+                for (uint8 I = 0; I < 6; ++I)
+                    if (Selected[I]) NewPawn->ServerChoosePart(I, Selected[I]);
+            }
+            printf("[Syndicate][AITest] gasket outfit=%s hero=%s parts=%d\n",
+                Outfit->Name.ToString().c_str(), Hero->Name.ToString().c_str(), Applied);
+        }
+        else
+        {
+            printf("[Syndicate][AITest] gasket outfit missing %ls\n", OutfitPath);
+        }
+        State->ForceNetUpdate();
+        NewPawn->ForceNetUpdate();
+    }
     SyndicateGiveHenchmanWeapon(PC, NewPawn, BotData);
     SyndicateApplyMangAnim(NewPawn);
     SyndicateStartHenchmanTree(PC);
@@ -938,9 +1022,11 @@ static AFortPlayerPawnAthena* SyndicateSpawnExtraHenchman(
 
     SyndicateHenchmanRecord Rec;
     Rec.Pawn = NewPawn;
+    Rec.World = UWorld::GetWorld();
     Rec.BotData = BotData;
     Rec.PatrolPath = PatrolPath;
-    if (BotName.find("POI_Agency") != std::string::npos) Rec.BossKey = "Midas";
+    if (BossKeyOverride && *BossKeyOverride) Rec.BossKey = BossKeyOverride;
+    else if (BotName.find("POI_Agency") != std::string::npos) Rec.BossKey = "Midas";
     else if (BotName.find("POI_MountainBase") != std::string::npos) Rec.BossKey = "Brutus";
     else if (BotName.find("POI_OilRig") != std::string::npos) Rec.BossKey = "TnTina";
     else if (BotName.find("POI_SJI") != std::string::npos) Rec.BossKey = "Skye";
@@ -2500,6 +2586,7 @@ static int SyndicateAdoptNativeBots()
 
         SyndicateHenchmanRecord Rec;
         Rec.Pawn = P;
+        Rec.World = UWorld::GetWorld();
         Rec.BotData = BotData;
         Rec.PatrolPath = Loop;
         Rec.BossKey = BossKey;
@@ -2521,8 +2608,53 @@ static int SyndicateAdoptNativeBots()
     return Adopted;
 }
 
+// Object path of an item definition in this build, looked up by asset name. Empty when the build lacks it.
+static std::wstring SyndicateItemPath(const std::string& Name)
+{
+    static std::unordered_map<std::string, std::wstring> Paths;
+    if (Paths.empty())
+        for (auto& [Path, Asset] : SyndicateRegistryAssets(L"FortItemDefinition"))
+            Paths.emplace(std::string(Asset.begin(), Asset.end()), Path);
+    auto It = Paths.find(Name);
+    return It == Paths.end() ? std::wstring() : It->second;
+}
+
+// First item of the list that exists in this build. Loaded on demand and never cached: nothing
+// else references these definitions, so a stored pointer could be garbage collected.
+static UFortItemDefinition* SyndicateLoadFirstItem(const std::vector<std::string>& Names)
+{
+    for (auto& Name : Names)
+    {
+        if (auto Loaded = TUObjectArray::FindObject<UFortItemDefinition>(Name.c_str()))
+            return const_cast<UFortItemDefinition*>((const UFortItemDefinition*)Loaded);
+        auto Path = SyndicateItemPath(Name);
+        if (Path.empty()) continue;
+        if (auto Def = StaticLoadObject(Path.c_str(), UFortItemDefinition::StaticClass()))
+            return (UFortItemDefinition*)Def;
+    }
+    return nullptr;
+}
+
 static void SyndicateDropHenchmanLoot(SyndicateHenchmanRecord& B, const FVector& Loc)
 {
+    if (!B.BossLoot.empty())
+    {
+        for (auto& Names : B.BossLoot)
+        {
+            auto Def = SyndicateLoadFirstItem(Names);
+            if (Def)
+            {
+                int Ammo = 0;
+                if (Def->IsA(UFortWeaponItemDefinition::StaticClass()))
+                    if (auto Stats = AFortInventory::GetStats((UFortWeaponItemDefinition*)Def))
+                        Ammo = Stats->ClipSize;
+                AFortInventory::SpawnPickup(Loc, Def, 1, Ammo);
+            }
+            printf("[Syndicate][AITest] boss loot %s: %s %s\n", B.BossKey.c_str(),
+                Def ? "dropped" : "missing", Def ? Def->Name.ToString().c_str() : Names[0].c_str());
+        }
+        return;
+    }
     if (!B.InventoryDrops.empty())
     {
         for (auto& Drop : B.InventoryDrops)
@@ -2544,6 +2676,198 @@ static void SyndicateDropHenchmanLoot(SyndicateHenchmanRecord& B, const FVector&
 }
 
 
+static std::string SyndicateNormToken(const std::string& In)
+{
+    std::string Out;
+    Out.reserve(In.size());
+    for (unsigned char C : In)
+    {
+        if (C >= 'A' && C <= 'Z') Out += (char)(C - 'A' + 'a');
+        else if ((C >= 'a' && C <= 'z') || (C >= '0' && C <= '9')) Out += (char)C;
+    }
+    return Out;
+}
+
+static bool SyndicateTraceGround(const FVector& Anchor, FVector& Out)
+{
+    auto Library = UKismetSystemLibrary::GetDefaultObj();
+    auto Trace = Library ? Library->GetFunction("SphereTraceSingle") : nullptr;
+    if (!Trace) return false;
+    auto Params = Trace->GetParamsNamed();
+    // Sample around the POI overlay centre and take the lowest ground hit so a roof or
+    // canopy directly overhead does not become the spawn point.
+    static const double Offsets[5][2] = { {0.0, 0.0}, {1200.0, 0.0}, {-1200.0, 0.0}, {0.0, 1200.0}, {0.0, -1200.0} };
+    bool Found = false;
+    FVector Best{};
+    for (auto& O : Offsets)
+    {
+        std::vector<uint8> Data(Params.Size, 0);
+        FVector Loc(Anchor.X + O[0], Anchor.Y + O[1], Anchor.Z);
+        auto Top = Loc, Bottom = Loc;
+        Top.Z += 5000.0; Bottom.Z -= 5000.0;
+        TArray<AActor*> Ignore;
+        auto Put = [&](const char* Name, const auto& Value) {
+            size_t Size = sizeof(Value);
+            if constexpr (std::is_same_v<std::decay_t<decltype(Value)>, FVector>) Size = FVector::Size();
+            for (auto& P : Params.NameOffsetMap)
+                if (P.Name == Name && P.ElementSize == Size && P.Offset + Size <= Data.size())
+                { memcpy(Data.data() + P.Offset, &Value, Size); return true; }
+            return false;
+        };
+        bool Hit = false;
+        if (Put("WorldContextObject", UWorld::GetWorld()) && Put("Start", Top) && Put("End", Bottom)
+            && Put("Radius", 40.f) && Put("TraceChannel", uint8(0)) && Put("ActorsToIgnore", Ignore))
+        {
+            Put("bIgnoreSelf", true);
+            Library->ProcessEvent(Trace, Data.data());
+            for (auto& P : Params.NameOffsetMap) if (P.Name == "ReturnValue") Hit = Data[P.Offset] != 0;
+            auto HS = FindStruct("HitResult");
+            auto Offset = HS ? HS->GetOffset("ImpactPoint") : uint32(-1);
+            if (Hit && Offset != uint32(-1))
+            {
+                for (auto& P : Params.NameOffsetMap)
+                    if (P.Name == "OutHit" && Offset + FVector::Size() <= P.ElementSize)
+                    {
+                        FVector HitLoc{};
+                        memcpy(&HitLoc, Data.data() + P.Offset + Offset, FVector::Size());
+                        HitLoc.Z += 90.0;
+                        if (!Found || HitLoc.Z < Best.Z) { Best = HitLoc; Found = true; }
+                        break;
+                    }
+            }
+        }
+        Ignore.Free();
+    }
+    if (Found) Out = Best;
+    return Found;
+}
+
+// 14.40 Marvel bosses live in the Gasket GameFeature, not the MANG POI overlays. Spawn them
+// ourselves at the three POI overlay centres, tracing to the ground before creating the bot.
+static void SyndicateSpawnGasketBosses()
+{
+    auto World = UWorld::GetWorld();
+    if (!World) return;
+    static UWorld* StateWorld = nullptr;
+    static ULONGLONG NextAttempt = 0;
+    static bool Done[3]{ false, false, false };
+    static bool Logged[3]{ false, false, false };
+    static bool LoggedMissing = false;
+    if (StateWorld != World)
+    {
+        StateWorld = World;
+        for (int I = 0; I < 3; ++I) { Done[I] = false; Logged[I] = false; }
+        LoggedMissing = false;
+        NextAttempt = 0;
+    }
+    const ULONGLONG Now = GetTickCount64();
+    if (Now < NextAttempt) return;
+    NextAttempt = Now + 1000;
+    struct FGasketBossSpawn { const wchar_t* Outfit; const wchar_t* Name; const char* BossKey; const char* Token; FVector Anchor; std::vector<std::vector<std::string>> Loot; };
+    static const FGasketBossSpawn Table[] = {
+        { L"/Game/Athena/Items/Cosmetics/Characters/CID_843_Athena_Commando_M_HightowerTomato_Casual.CID_843_Athena_Commando_M_HightowerTomato_Casual",
+          L"Iron Man", "IronMan", "tomato", FVector(27136.0, 45056.0, 3072.0),
+          { { "WID_HighTower_Tomato_Repulsors", "WID_HighTower_Tomato_Repulsor_CoreBR" },
+            { "WID_HighTower_Tomato_RepulsorCannon_CoreBR" }, { "AGID_Athena_Keycard_Tomato" } } },
+        { L"/Game/Athena/Items/Cosmetics/Characters/CID_846_Athena_Commando_M_HightowerDate.CID_846_Athena_Commando_M_HightowerDate",
+          L"Doctor Doom", "DoctorDoom", "date", FVector(65536.0, -15872.0, -3072.0),
+          { { "WID_HighTower_Date_ChainLightning_CoreBR" }, { "WID_HighTower_Date_BallLightning_CoreBR" },
+            { "AGID_Athena_Keycard_Date" } } },
+        { L"/Game/Athena/Items/Cosmetics/Characters/CID_841_Athena_Commando_M_HightowerWasabi.CID_841_Athena_Commando_M_HightowerWasabi",
+          L"Wolverine", "Wolverine", "wasabi", FVector(-27648.0, -35840.0, -2688.0),
+          { { "WID_HighTower_Wasabi_Claws_CoreBR" } } },
+    };
+    auto GameMode = (AFortGameMode*)World->AuthorityGameMode;
+    auto GameState = (AActor*)World->GameState;
+    auto BotManager = GameMode ? (UFortServerBotManagerAthena*)GameMode->ServerBotManager : nullptr;
+    if (!BotManager) return;
+    auto BDClass = FindClass("FortAthenaAIBotCustomizationData");
+    // NOTE: these bosses reuse BotData_MANG_POI_Agency_2 for the boss pawn/controller and
+    // behaviour tree, so they fight with Midas's startup weapon. Their drops come from Loot below.
+    UObject* Base = nullptr;
+    if (BDClass)
+    {
+        Base = (UObject*)StaticLoadObject(L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_2.BotData_MANG_POI_Agency_2", BDClass);
+        if (!Base) Base = (UObject*)StaticLoadObject(L"/Game/Athena/AI/MANG/BotData/BotData_MANG_POI_Agency_Ego.BotData_MANG_POI_Agency_Ego", BDClass);
+    }
+    if (!BDClass || !Base)
+    {
+        if (!LoggedMissing)
+        {
+            LoggedMissing = true;
+            printf("[Syndicate][AITest] gasket base missing class=%s base=%s\n",
+                BDClass ? "ok" : "null", Base ? "ok" : "null");
+        }
+        return;
+    }
+    for (int I = 0; I < 3; ++I)
+    {
+        if (Done[I]) continue;
+        const std::string TargetKey = SyndicateNormToken(Table[I].BossKey);
+        bool Alive = false;
+        for (auto& R : SyndicateHenchmen)
+        {
+            if (R.World && R.World != World) continue;
+            if (!R.Pawn || R.Pawn->bActorIsBeingDestroyed) continue;
+            if (SyndicateNormToken(R.BossKey) == TargetKey) { Alive = true; break; }
+            if (auto PS = (AFortPlayerStateAthena*)R.Pawn->PlayerState)
+                if (auto Fn = PS->GetFunction("GetPlayerName"))
+                    if (SyndicateNormToken(std::string(PS->Call<FString>(Fn).ToString().c_str())) == TargetKey) { Alive = true; break; }
+        }
+        if (!Alive)
+        {
+            if (auto CtrlClass = FindClass("FortAthenaAIBotController"))
+            {
+                TArray<AActor*> Ctrls; Utils::GetAll(CtrlClass, Ctrls);
+                for (int C = 0; C < Ctrls.Num(); ++C)
+                {
+                    auto PC = Ctrls[C]; if (!PC) continue;
+                    auto PawnOff = PC->GetOffset("Pawn");
+                    if (PawnOff == uint32(-1)) continue;
+                    auto P = (AFortPlayerPawnAthena*)GetFromOffset<AActor*>(PC, PawnOff);
+                    if (!P || P->bActorIsBeingDestroyed) continue;
+                    std::string Candidate = P->Class ? std::string(P->Class->Name.ToString().c_str()) : "";
+                    if (auto PS = (AFortPlayerStateAthena*)P->PlayerState)
+                        if (auto Fn = PS->GetFunction("GetPlayerName"))
+                            Candidate += " " + std::string(PS->Call<FString>(Fn).ToString().c_str());
+                    auto Norm = SyndicateNormToken(Candidate);
+                    if (Norm.find(TargetKey) != std::string::npos)
+                    {
+                        Alive = true;
+                        break;
+                    }
+                    std::string Tok(Table[I].Token);
+                    if (Norm.find(Tok) != std::string::npos &&
+                        (Norm.find("gasket") != std::string::npos || Norm.find("hightower") != std::string::npos))
+                    {
+                        Alive = true;
+                        break;
+                    }
+                }
+                Ctrls.Free();
+            }
+        }
+        if (Alive) { Done[I] = true; continue; }
+        FVector Loc{};
+        if (!SyndicateTraceGround(Table[I].Anchor, Loc))
+        {
+            if (!Logged[I]) { Logged[I] = true; printf("[Syndicate][AITest] gasket boss wait %ls anchor=%.0f,%.0f,%.0f\n", Table[I].Name, Table[I].Anchor.X, Table[I].Anchor.Y, Table[I].Anchor.Z); }
+            continue;
+        }
+        auto Spawned = SyndicateSpawnExtraHenchman(BotManager, Base, Loc, FRotator{}, nullptr,
+            GameMode, GameState, SyndicateCurrentHumanTeam(), Table[I].Outfit, Table[I].BossKey, Table[I].Name);
+        if (Spawned)
+        {
+            Done[I] = true;
+            auto Loop = SyndicateCreatePatrolLoop(Loc, 900.0);
+            for (auto& R : SyndicateHenchmen)
+                if (R.Pawn == Spawned) { R.PatrolPath = Loop; R.BossLoot = Table[I].Loot; break; }
+            printf("[Syndicate][AITest] gasket boss spawned %ls at %.0f,%.0f,%.0f pawn=%s\n",
+                Table[I].Name, Loc.X, Loc.Y, Loc.Z, Spawned->Name.ToString().c_str());
+        }
+    }
+}
+
 void SyndicateNativeHenchmanTick()
 {
     // MANG henchmen/bosses exist across Chapter 2 (12.x added them, 13-18 still carry
@@ -2564,6 +2888,8 @@ void SyndicateNativeHenchmanTick()
     {
         if (SyndicateSpawnAgencyGroup()) SyndicateGroupSpawned = true;
     }
+    if (SyndicateServerReady && VersionInfo.FortniteVersion == 14.40)
+        SyndicateSpawnGasketBosses();
 
     auto Now = GetTickCount64();
     if (SyndicateNativeSpawnerCount > 0)
@@ -4288,6 +4614,7 @@ void AFortGameMode::ReadyToStartMatch_(UObject* Context, FFrame& Stack, bool* Re
 
                                     SyndicateHenchmanRecord PrimaryRec;
                                     PrimaryRec.Pawn = NewPawn;
+                                    PrimaryRec.World = UWorld::GetWorld();
                                     PrimaryRec.BotData = BotData;
                                     PrimaryRec.PatrolPath = SyndicateNativeHenchmanPatrolPath;
                                     PrimaryRec.WeaponDef = SyndicateLastHenchmanWeapon;

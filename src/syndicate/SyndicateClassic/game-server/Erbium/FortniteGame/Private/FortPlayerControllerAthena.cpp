@@ -1443,6 +1443,7 @@ void AFortPlayerControllerAthena::ServerCreateBuildingActor(UObject* Context, FF
 	Building->SetMirrored(bMirrored);
 
 	Building->bPlayerPlaced = true;
+	if (Building->HasbCanBeDamaged()) Building->bCanBeDamaged = true;
 
 
 	if (((AFortPlayerStateAthena*)PlayerController->PlayerState)->HasTeamIndex())
@@ -1613,6 +1614,7 @@ void AFortPlayerControllerAthena::ServerEditBuildingActor(UObject* Context, FFra
 	if (NewBuild)
 	{
 		NewBuild->bPlayerPlaced = true;
+		if (NewBuild->HasbCanBeDamaged()) NewBuild->bCanBeDamaged = true;
 	}
 }
 

@@ -38,6 +38,23 @@ static bool SyndicateSetBuildingHealth(ABuildingSMActor* Wall, float Value)
 	return true;
 }
 
+// Map pieces and finished builds are net dormant: a health change or destruction on the server is not
+// sent to players until the piece is woken up.
+static void SyndicateWakeBuilding(ABuildingSMActor* Wall)
+{
+	if (auto Flush = Wall->GetFunction("FlushNetDormancy")) Wall->ProcessEvent(Flush, nullptr);
+	Wall->SetNetDormancy(1); // DORM_Awake
+}
+
+static void SyndicatePlayBuildingAnim(ABuildingSMActor* Wall, const char* Name)
+{
+	auto Anims = FindEnum("EBuildingAnim");
+	auto Anim = Anims ? Anims->GetValue(Name) : -1;
+	auto Request = Wall->GetFunction("MulticastRequestBuildingAnimation");
+	if (Anim >= 0 && Anim < 256 && Request && Request->GetParamsNamed().Size == 1)
+		Wall->Call<void>(Request, uint8(Anim));
+}
+
 static void SyndicateFireBuildingEvent(ABuildingSMActor* Wall, const char* EventName, float Damage, AActor* DamageCauser, AActor* InstigatedBy, __int64 HitInfo, __int64 EffectContext)
 {
 	auto Event = Wall ? Wall->GetFunction(EventName) : nullptr;
@@ -62,7 +79,7 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 	if (VersionInfo.FortniteVersion >= 13.f)
 	{
 		static int Logged = 0;
-		if (Logged++ < 30)
+		if (Logged++ < 200)
 		{
 			char L[320];
 			snprintf(L, sizeof(L), "[Syndicate] OnDamageServer actor=%s cls=%s dmg=%.1f h0=%.0f placed=%d canDmg=%d inst=%s causer=%s\n",
@@ -78,7 +95,16 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 		}
 	}
 	const float HealthBeforeOG = (Actor && !Actor->bActorIsBeingDestroyed) ? Actor->GetHealth() : -1.f;
+	auto FinishDestroy = [&]() {
+		if (!Actor || Actor->bActorIsBeingDestroyed) return;
+		// No invisible zero-health collision left behind for the next hit.
+		if (auto Collision = Actor->GetFunction("SetActorEnableCollision")) Actor->Call<void>(Collision, false);
+		if (Actor->HasbDestroyed()) Actor->bDestroyed = true;
+		Actor->K2_DestroyActor();
+	};
 	auto ForwardOG = [&]() {
+		if (VersionInfo.FortniteVersion >= 13.f && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f)
+			SyndicateWakeBuilding(Actor);
 		OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
 		if (VersionInfo.FortniteVersion >= 13.f && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f && HealthBeforeOG > 1.f)
 		{
@@ -91,13 +117,30 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 					auto O = Actor->GetOffset("bCanBeDamaged");
 					if (O != uint32(-1) && !(GetFromOffset<uint8>(Actor, O) & Prop->GetFieldMask())) CanDamage = false;
 				}
-				if (CanDamage)
+				if (!CanDamage)
+				{
+					static int RefusedLogs = 0;
+					if (RefusedLogs++ < 20) { printf("[Syndicate] OnDamageServer: %s cannot be damaged\n", Actor->Name.ToString().c_str()); fflush(stdout); }
+				}
+				else
 				{
 					const float Next = (std::max)(0.f, HealthBeforeOG - Damage);
 					static int FallbackLogs = 0;
 					if (FallbackLogs++ < 20) { printf("[Syndicate] OnDamageServer health fallback %.0f -> %.0f (dmg %.1f)\n", HealthBeforeOG, Next, Damage); fflush(stdout); }
-					if (SyndicateSetBuildingHealth(Actor, Next) && Next <= 0.f)
-						SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
+					if (!SyndicateSetBuildingHealth(Actor, Next))
+					{
+						static int FailLogs = 0;
+						if (FailLogs++ < 20) { printf("[Syndicate] OnDamageServer health fallback failed on %s\n", Actor->Name.ToString().c_str()); fflush(stdout); }
+					}
+					else if (Next > 0.f)
+						SyndicatePlayBuildingAnim(Actor, "EBA_Breaking");
+					else
+					{
+						SyndicatePlayBuildingAnim(Actor, "EBA_Destruction");
+						if (!Actor->HasbDestroyed() || !Actor->bDestroyed)
+							SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
+						FinishDestroy();
+					}
 				}
 			}
 		}
@@ -107,11 +150,17 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 	// used to crash here reading World->GameState (access violation at 0x118).
 	auto World = UWorld::GetWorld();
 	if (!World)
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	auto GameState = ((AFortGameStateAthena*)World->GameState);
 	auto GameMode = ((AFortGameMode*)World->AuthorityGameMode);
 	if (!GameMode || !GameState)
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	auto Controller = (AFortPlayerControllerAthena*)InstigatedBy;
 
 	/*auto bIsWeakspot = Damage == 100.f && Actor->IsA<ABuildingSMActor>() && DamageCauser->IsA<AFortWeapon>() && ((AFortWeapon*)DamageCauser)->WeaponData->IsA(UFortWeaponMeleeItemDefinition::StaticClass());
@@ -150,9 +199,15 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 	}
 
 	if (!InstigatedBy || !Actor->IsA<ABuildingSMActor>() || Actor->bPlayerPlaced || Actor->GetHealth() == 1 || (Actor->HasbAllowResourceDrop() && !Actor->bAllowResourceDrop))
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	if (!DamageCauser || !DamageCauser->IsA<AFortWeapon>() || !((AFortWeapon*)DamageCauser)->WeaponData->IsA(UFortWeaponMeleeItemDefinition::StaticClass()))
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 
 	// No harvesting from inside a vehicle (a Baller driver could swing the pickaxe through the ball and collect
 	// materials). The hit does nothing.
@@ -166,7 +221,10 @@ void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGa
 
 	auto Resource = UFortKismetLibrary::K2_GetResourceItemDefinition(Actor->ResourceType);
 	if (!Resource)
-		ForwardOG(); return;
+	{
+		ForwardOG();
+		return;
+	}
 	auto MaxMat = Resource->GetMaxStackSize();
 
 	
