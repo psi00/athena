@@ -34,6 +34,10 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Configure git for sha256 repository
+        if: steps.api_key.outputs.present == 'true'
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Checkout repository
         if: steps.api_key.outputs.present == 'true'
         uses: actions/checkout@v5
