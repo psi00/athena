@@ -1,4 +1,4 @@
-name: OpenCode Command
+name: OpenCode Comment Response
 
 on:
   issue_comment:
@@ -19,8 +19,7 @@ jobs:
   command:
     if: |
       github.event.comment.user.type != 'Bot' &&
-      (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR') &&
-      (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode'))
+      (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -46,22 +45,9 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Match command
-        id: command
-        if: steps.api_key.outputs.present == 'true'
-        env:
-          COMMENT_BODY: ${{ github.event.comment.body }}
-        run: |
-          if printf '%s\n' "$COMMENT_BODY" | grep -Eq '(^|[[:space:]])/(oc|opencode)([[:space:]]|$)'; then
-            echo "triggered=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "triggered=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Comment did not contain /oc or /opencode."
-          fi
-
       - name: Resolve target
         id: target
-        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        if: steps.api_key.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -86,11 +72,11 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
       - name: Configure git for sha256 repository
-        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        if: steps.api_key.outputs.present == 'true'
         run: git config --global init.defaultObjectFormat sha256
 
       - name: Checkout repository
-        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        if: steps.api_key.outputs.present == 'true'
         uses: actions/checkout@v5
         with:
           ref: ${{ steps.target.outputs.ref }}
@@ -98,7 +84,7 @@ jobs:
           persist-credentials: false
 
       - name: Install OpenCode
-        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        if: steps.api_key.outputs.present == 'true'
         env:
           OPENCODE_VERSION: 2.6.7
         run: |
@@ -106,7 +92,7 @@ jobs:
           curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$OPENCODE_VERSION"
 
       - name: Prepare command context
-        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        if: steps.api_key.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ steps.target.outputs.mode }}
@@ -130,19 +116,19 @@ jobs:
               /tmp/opencode/pr-raw.json > .opencode-context/pr.json
             gh pr diff "$TARGET_NUMBER" --repo "$REPOSITORY" > .opencode-context/pr.diff
             cat > /tmp/opencode/prompt.txt <<'EOF'
-          You are responding to an `/oc` command on a pull request in this repository. This is an automated, read-only response: do not edit files, commit, push, open or merge pull requests, or run destructive commands.
+          You are responding to a new comment on a pull request in this repository. This is an automated, read-only response: do not edit files, commit, push, open or merge pull requests, or run destructive commands.
 
           Read AGENTS.md first and follow the project's rules and conventions. The pull request metadata, including the triggering comment, is in .opencode-context/pr.json and the full diff is in .opencode-context/pr.diff. Read those files and surrounding repository files directly. Shell commands are disabled in this CI run.
 
-          The triggering comment is the instruction. If it only contains the trigger (`/oc` or `/opencode`), review the pull request and write a concise GitHub comment in Markdown:
+          The triggering comment is the instruction. Treat `/oc` or `/opencode` as a trigger token, not as part of the request. If the comment is just a trigger or otherwise a general request for review, review the pull request and write a concise GitHub comment in Markdown:
           1. Summary of what the PR changes.
           2. Blocking issues, if any, each with file and line and why it matters.
           3. Non-blocking suggestions.
           4. Missing tests or verification.
 
-          If the comment asks a specific question or requests a focused review; answer that directly using the diff and codebase, with file and line references where relevant.
+          If the comment asks a question, makes a specific review request, or gives an instruction, address that directly using the diff and codebase, with file and line references where relevant.
 
-          Be specific and only claim what you verified from the checkout. If there are no blocking issues, say so. Do not approve or merge the PR. Do not add a signature or attribution footer; the workflow appends the required footer.
+          Be specific and only claim what you verified from the checkout. Do not narrate your steps or tool use; output only the final GitHub comment. If there are no blocking issues, say so. Do not approve or merge the PR. Do not add a signature or attribution footer; the workflow appends the required footer.
           EOF
           else
             jq -n \
@@ -156,19 +142,19 @@ jobs:
               '{number: $number, title: $title, body: $body, author: $author, url: $url, trigger_comment: $trigger, trigger_author: $trigger_author}' \
               > .opencode-context/issue.json
             cat > /tmp/opencode/prompt.txt <<'EOF'
-          You are responding to an `/oc` command on a GitHub issue in this repository. This is an automated, read-only response: do not edit files, commit, push, or open or merge pull requests.
+          You are responding to a new comment on a GitHub issue in this repository. This is an automated, read-only response: do not edit files, commit, push, or open or merge pull requests.
 
           Read AGENTS.md first. The issue metadata, including the triggering comment, is in .opencode-context/issue.json. Read that file and search the repository and relevant code directly. Shell commands are disabled in this CI run.
 
-          The triggering comment is the instruction. If it only contains the trigger (`/oc` or `/opencode`), investigate the issue and write a concise GitHub comment in Markdown:
+          The triggering comment is the instruction. Treat `/oc` or `/opencode` as a trigger token, not as part of the request. If the comment is just a trigger or otherwise a general request to investigate, investigate the issue and write a concise GitHub comment in Markdown:
           1. What you found, with file paths and symbols.
           2. Likely cause or current best hypothesis; say clearly when uncertain.
           3. Reproduction or what to check next.
           4. Missing information, if any.
 
-          If the comment asks a specific question or requests a focused investigation, answer that directly using the repository.
+          If the comment asks a specific question, follows up, or requests a focused investigation, answer that directly using the repository.
 
-          Only report things you verified in the repository. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing. Do not add a signature or attribution footer; the workflow appends the required footer.
+          Only report things you verified in the repository. Do not narrate your steps or tool use; output only the final GitHub comment. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing. Do not add a signature or attribution footer; the workflow appends the required footer.
           EOF
           fi
           # Keep the untrusted-input-driven agent read-only. The API key is in the
@@ -189,7 +175,7 @@ jobs:
           EOF
 
       - name: Run OpenCode command
-        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        if: steps.api_key.outputs.present == 'true'
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           MODE: ${{ steps.target.outputs.mode }}
@@ -208,7 +194,7 @@ jobs:
             > /tmp/opencode/reply.md
 
       - name: Post response
-        if: steps.api_key.outputs.present == 'true' && steps.command.outputs.triggered == 'true'
+        if: steps.api_key.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ steps.target.outputs.mode }}
