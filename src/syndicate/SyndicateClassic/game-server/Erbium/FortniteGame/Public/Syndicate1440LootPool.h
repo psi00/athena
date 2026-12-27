@@ -18,9 +18,7 @@ inline bool SyndicateIs1440Patch(float Version)
 
 // Exact item IDs (including rarity), not prefixes: uncurated rarity variants of the same
 // weapon family must not leak into standard rolls or bot pools, even if a vaulted/weight-0 row exists.
-inline bool Syndicate1440LootPoolItem(std::string_view Name)
-{
-    static constexpr std::string_view Allowed[] = {
+inline constexpr std::string_view Syndicate1440LootPoolItems[] = {
         // Assault Rifle (Common - Legendary), Assault Rifle high tier (Epic - Legendary)
         "WID_Assault_Auto_Athena_C_Ore_T03", "WID_Assault_Auto_Athena_UC_Ore_T03",
         "WID_Assault_Auto_Athena_R_Ore_T03", "WID_Assault_Auto_Athena_VR_Ore_T03",
@@ -32,7 +30,9 @@ inline bool Syndicate1440LootPoolItem(std::string_view Name)
         // Light Machine Gun (Rare - Epic)
         "WID_Assault_LMGSAW_Athena_R_Ore_T03", "WID_Assault_LMGSAW_Athena_VR_Ore_T03",
         // Pump Shotgun (Common - Legendary), Combat Shotgun (Rare - Legendary)
-        "WID_Shotgun_Standard_Athena_Common", "WID_Shotgun_Standard_Athena_UC_Ore_T03",
+        // Both Common Pump IDs appear in 14.40 tables/dumps: allow both so the Common Pump never vanishes.
+        "WID_Shotgun_Standard_Athena_Common", "WID_Shotgun_Standard_Athena_C_Ore_T03",
+        "WID_Shotgun_Standard_Athena_UC_Ore_T03",
         "WID_Shotgun_Standard_Athena_R_Ore_T03", "WID_Shotgun_Standard_Athena_VR_Ore_T03",
         "WID_Shotgun_Standard_Athena_SR_Ore_T03", "WID_Shotgun_Combat_Athena_R_Ore_T03",
         "WID_Shotgun_Combat_Athena_VR_Ore_T03", "WID_Shotgun_Combat_Athena_SR_Ore_T03",
@@ -58,11 +58,14 @@ inline bool Syndicate1440LootPoolItem(std::string_view Name)
         // Traps
         "TID_Context_BouncePad_Athena", "TID_Context_FrostedTips_Athena",
         "TID_Floor_FrostedTips_Athena",
-    };
-    // Event/boss-only items (WID_HighTower_* mythics, AGID_Athena_Keycard_*, Fortnitemares
-    // WID_Special_FiendHunter_*, WID_Figment_Launcher_Pumpkin_*) are deliberately not in this
-    // standard-pool list: special POI/event groups allow them via Syndicate1440EventItem().
-    for (auto Exact : Allowed)
+};
+
+// Event/boss-only items (WID_HighTower_* mythics, AGID_Athena_Keycard_*, Fortnitemares
+// WID_Special_FiendHunter_*, WID_Figment_Launcher_Pumpkin_*) are deliberately not in this
+// standard-pool list: special POI/event groups allow them via Syndicate1440EventItem().
+inline bool Syndicate1440LootPoolItem(std::string_view Name)
+{
+    for (auto Exact : Syndicate1440LootPoolItems)
         if (Name == Exact)
             return true;
     return false;

@@ -233,7 +233,7 @@ static void SyndicateBuildChapter2Pool()
             {
                 if (!Tier || Tier->Weight <= 0 || Tier->NumLootPackageDrops <= 0) continue;
                 auto Group = std::string(Tier->TierGroup.ToString().c_str());
-                if (Pass == 0 ? !Used(Group) : Group.rfind("Loot_Athena", 0) != 0) continue;
+                if (Pass == 0 ? (!Is1440 && !Used(Group)) : Group.rfind("Loot_Athena", 0) != 0) continue;
                 if (Groups.find(Group + " ") == std::string::npos) Groups += Group + " ";
                 Visit(Tier->LootPackage);
             }

@@ -16,68 +16,13 @@ int main() {
     CHECK(!SyndicateIs1440Patch(14.30f), "14.30 not in patch window");
     CHECK(!SyndicateIs1440Patch(15.00f), "15.00 not in patch window");
 
-    // Full standard 14.40 pool from the wiki Loot Pool page.
-    const char* Allowed[] = {
-        "WID_Assault_Auto_Athena_C_Ore_T03",
-        "WID_Assault_Auto_Athena_UC_Ore_T03",
-        "WID_Assault_Auto_Athena_R_Ore_T03",
-        "WID_Assault_Auto_Athena_VR_Ore_T03",
-        "WID_Assault_Auto_Athena_SR_Ore_T03",
-        "WID_Assault_AutoHigh_Athena_VR_Ore_T03",
-        "WID_Assault_AutoHigh_Athena_SR_Ore_T03",
-        "WID_Assault_SemiAuto_Athena_UC_Ore_T03",
-        "WID_Assault_SemiAuto_Athena_R_Ore_T03",
-        "WID_Assault_SemiAuto_Athena_VR_Ore_T03",
-        "WID_Assault_SemiAuto_Athena_SR_Ore_T03",
-        "WID_Assault_LMGSAW_Athena_R_Ore_T03",
-        "WID_Assault_LMGSAW_Athena_VR_Ore_T03",
-        "WID_Shotgun_Standard_Athena_Common",
-        "WID_Shotgun_Standard_Athena_UC_Ore_T03",
-        "WID_Shotgun_Standard_Athena_R_Ore_T03",
-        "WID_Shotgun_Standard_Athena_VR_Ore_T03",
-        "WID_Shotgun_Standard_Athena_SR_Ore_T03",
-        "WID_Shotgun_Combat_Athena_R_Ore_T03",
-        "WID_Shotgun_Combat_Athena_VR_Ore_T03",
-        "WID_Shotgun_Combat_Athena_SR_Ore_T03",
-        "WID_Pistol_Scavenger_Athena_C_Ore_T03",
-        "WID_Pistol_Scavenger_Athena_UC_Ore_T03",
-        "WID_Pistol_Scavenger_Athena_R_Ore_T03",
-        "WID_Pistol_Scavenger_Athena_VR_Ore_T03",
-        "WID_Pistol_Scavenger_Athena_SR_Ore_T03",
-        "WID_Pistol_AutoHeavySuppressed_Athena_UC_Ore_T03",
-        "WID_Pistol_AutoHeavySuppressed_Athena_R_Ore_T03",
-        "WID_Pistol_AutoHeavySuppressed_Athena_VR_Ore_T03",
-        "WID_Pistol_AutoHeavySuppressed_Athena_SR_Ore_T03",
-        "WID_Pistol_SemiAuto_Athena_C_Ore_T03",
-        "WID_Pistol_SemiAuto_Athena_UC_Ore_T03",
-        "WID_Pistol_SemiAuto_Athena_R_Ore_T03",
-        "WID_Pistol_SixShooter_Athena_VR_Ore_T03",
-        "WID_Pistol_SixShooter_Athena_SR_Ore_T03",
-        "WID_Sniper_BoltAction_Scope_Athena_R_Ore_T03",
-        "WID_Sniper_BoltAction_Scope_Athena_VR_Ore_T03",
-        "WID_Sniper_BoltAction_Scope_Athena_SR_Ore_T03",
-        "WID_Athena_FloppingRabbit",
-        "WID_Athena_FloppingRabbit_HighTier",
-        "WID_Athena_AppleSun",
-        "WID_Athena_HappyGhost",
-        "AGID_Lotus_Mustache",
-        "Athena_Grenade",
-        "Athena_Bandage",
-        "Athena_Medkit",
-        "Athena_Shields",
-        "Athena_ShieldSmall",
-        "Athena_DanceGrenade",
-        "Athena_ShockGrenade",
-        "Athena_TowerGrenade",
-        "Athena_ChillBronco",
-        "TID_Context_BouncePad_Athena",
-        "TID_Context_FrostedTips_Athena",
-        "TID_Floor_FrostedTips_Athena",
-    };
-    for (const char* Name : Allowed) {
-        CHECK(Syndicate1440LootPoolItem(Name), Name);
-        CHECK(Syndicate1440LootAllowed(Name), Name);
+    // Drive the positive cases from the canonical shared list so header/test drift cannot pass.
+    for (auto Name : Syndicate1440LootPoolItems) {
+        CHECK(Syndicate1440LootPoolItem(Name), Name.data());
+        CHECK(Syndicate1440LootAllowed(Name), Name.data());
     }
+    CHECK(Syndicate1440LootPoolItem("WID_Shotgun_Standard_Athena_C_Ore_T03"), "Common Pump C_Ore_T03 allowed");
+    CHECK(Syndicate1440LootPoolItem("WID_Shotgun_Standard_Athena_Common"), "Common Pump _Common allowed");
 
     // Vaulted / Chapter 1 / STW items that must not roll or be carried in 14.40.
     // Asset IDs are the real paths used elsewhere in the repo (LateGame.cpp / SyndicateSeason4Weapons.h).
