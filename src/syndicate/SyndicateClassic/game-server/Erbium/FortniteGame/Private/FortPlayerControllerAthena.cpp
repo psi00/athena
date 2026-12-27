@@ -2402,30 +2402,40 @@ void AFortPlayerControllerAthena::InternalPickup(FFortItemEntry* PickupEntry)
 		auto itemEntry = WorldInventory->Inventory.ReplicatedEntries.Search([PickupEntry, MaxStack](FFortItemEntry& entry)
 			{ return entry.ItemDefinition == PickupEntry->ItemDefinition && entry.Count < MaxStack; }, FFortItemEntry::Size());
 
-		if (item)
+		if (item && itemEntry)
 		{
-			bool bFound = false;
-			/*for (int i = 0; i < itemEntry->StateValues.Num(); i++)
+			const FGuid EntryGuid = itemEntry->ItemGuid;
+			const int32 TheRealOriginalCount = itemEntry->Count;
+			int32 OriginalCount = TheRealOriginalCount + PickupEntry->Count;
+			if (OriginalCount > MaxStack)
 			{
-				auto& StateValue = itemEntry->StateValues.Get(i, FFortItemEntryStateValue::Size());
-
-				if (StateValue.StateType != 2)
-					continue;
-
-				bFound = true;
-				StateValue.IntValue = 0;
-				break;
-			}*/
-
-			auto TheRealOriginalCount = itemEntry->Count;
-			if ((itemEntry->Count += PickupEntry->Count) > MaxStack)
-			{
-				auto OriginalCount = itemEntry->Count;
 				itemEntry->Count = MaxStack;
-
 				GiveOrSwapStack(OriginalCount);
 			}
+			else
+			{
+				itemEntry->Count = OriginalCount;
+			}
 
+			// GiveItem appends to ReplicatedEntries and ItemInstances, reallocating both arrays.
+			// Every pointer into them (item, itemEntry) is dangling after GiveOrSwapStack above, so
+			// look the entry up again by its stable Guid before touching it.
+			auto FindEntry = [&](const FGuid& Guid) -> FFortItemEntry*
+			{
+				return WorldInventory->Inventory.ReplicatedEntries.Search([&](FFortItemEntry& entry)
+					{ return entry.ItemGuid == Guid; }, FFortItemEntry::Size());
+			};
+			auto FindItem = [&](const FGuid& Guid) -> UFortWorldItem**
+			{
+				return WorldInventory->Inventory.ItemInstances.Search([&](UFortWorldItem* entry)
+					{ return entry && entry->ItemEntry.ItemGuid == Guid; });
+			};
+
+			itemEntry = FindEntry(EntryGuid);
+			if (!itemEntry)
+				return;
+
+			bool bFound = false;
 			// full proper
 			for (int i = 0; i < itemEntry->StateValues.Num(); i++)
 			{
@@ -2433,7 +2443,7 @@ void AFortPlayerControllerAthena::InternalPickup(FFortItemEntry* PickupEntry)
 
 				if (StateValue.StateType != 2)
 					continue;
-				
+
 				StateValue.IntValue = 1;
 				bFound = true;
 				break;
@@ -2451,12 +2461,17 @@ void AFortPlayerControllerAthena::InternalPickup(FFortItemEntry* PickupEntry)
 				free(Value);
 			}
 
-
 			auto Gained = itemEntry->Count - TheRealOriginalCount;
 
 			_SendStat(Gained);
-			(*item)->ItemEntry.Count = itemEntry->Count;
-			WorldInventory->UpdateEntry(*itemEntry);
+			// _SendStat runs quest hooks that can also change the inventory; reacquire once more.
+			itemEntry = FindEntry(EntryGuid);
+			auto CurrentItem = FindItem(EntryGuid);
+			if (itemEntry && CurrentItem)
+			{
+				(*CurrentItem)->ItemEntry.Count = itemEntry->Count;
+				WorldInventory->UpdateEntry(*itemEntry);
+			}
 		}
 		else
 		{
