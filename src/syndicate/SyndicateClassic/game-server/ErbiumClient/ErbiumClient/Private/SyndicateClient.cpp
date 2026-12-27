@@ -474,13 +474,33 @@ namespace {
     constexpr ULONGLONG ResetKeepMs = 400;
     bool ResetKeyHeld = false;
     ULONGLONG ResetPressedAt = 0, EditKeyDownAt = 0;
+    ULONGLONG ResetDownAt = 0, ResetSentAt = 0; // last real press of the bind, last reset we sent
+    // Our own key up hides a bind that is still held, and Windows key repeat then puts it down again. That is the
+    // same hold, not a new press. Mouse buttons do not repeat.
+    bool IsResetRepeat(ULONGLONG Now) {
+        if (!ResetSentAt || ResetKeyCode <= VK_XBUTTON2) return false;
+        int Delay = 1; DWORD Speed = 31;
+        SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, &Delay, 0);
+        SystemParametersInfoW(SPI_GETKEYBOARDSPEED, 0, &Speed, 0);
+        constexpr ULONGLONG Slack = 50;
+        const ULONGLONG First = ResetDownAt + ULONGLONG(Delay + 1) * 250;       // 250 ms to 1 s
+        const ULONGLONG Next = ResetSentAt + ULONGLONG(1000.f / (2.5f + float(Speed) * 27.5f / 31.f)); // 2.5 to 30 a second
+        return Now + Slack >= First && Now <= (First > Next ? First : Next) + Slack;
+    }
     void PollReset() {
         const ULONGLONG Now = GetTickCount64();
         const bool EditDown = (GetAsyncKeyState(int(EditKeyCode)) & 0x8000) != 0;
         if (EditDown) EditKeyDownAt = Now;
         const bool Down = (GetAsyncKeyState(int(ResetKeyCode)) & 0x8000) != 0;
         // The reset bind is also aim: outside an edit it only counts right after the edit key.
-        if (Down && !ResetKeyHeld && ResetOn && (InEditTool || (EditKeyDownAt && Now - EditKeyDownAt < ResetKeepMs))) ResetPressedAt = Now;
+        if (Down && !ResetKeyHeld) {
+            const bool Repeat = IsResetRepeat(Now);
+            ResetSentAt = 0;
+            if (!Repeat) {
+                ResetDownAt = Now;
+                if (ResetOn && (InEditTool || (EditKeyDownAt && Now - EditKeyDownAt < ResetKeepMs))) ResetPressedAt = Now;
+            }
+        }
         ResetKeyHeld = Down;
     }
     void EditSleep(DWORD Ms) { PollReset(); Sleep(Ms); }
@@ -491,9 +511,15 @@ namespace {
         while (FrameSeq - Start < Frames) { if (GetTickCount64() >= Until) return false; PostScan(); EditSleep(1); }
         return true;
     }
-    // A fresh press of the reset bind, sent at once. The bind may still be held from the real press, so it is let
-    // go first; the game sees a new press either way.
-    void SendReset(LONG Vk) { SendButtonEvent(Vk, true); SendButtonEvent(Vk, false); SendButtonEvent(Vk, true); ResetKeyHeld = false; }
+    // A fresh press of the reset bind. The bind may still be held from the real press, so it is let go first. The
+    // press is held until the game has handled it, so it can not be lost to a down and up in the same frame.
+    void SendReset(LONG Vk) {
+        SendButtonEvent(Vk, true); SendButtonEvent(Vk, false);
+        ResetKeyHeld = true; // our own press, not a new one
+        WaitForFrames(2, 120);
+        SendButtonEvent(Vk, true);
+        ResetSentAt = GetTickCount64();
+    }
     bool EditKeyHeld = false, EditOpenedByPress = false, EditPickedTile = false, SelectHeld = false, SelectInEdit = false;
     ULONGLONG EditIgnoreUntil = 0;
     static int EditLogs = 0; // edit lines in the log (shared cap, so a long session still shows what happened)
@@ -502,8 +528,8 @@ namespace {
     // (Fortnite's own confirm, the native Season X bridge, a broken piece) already closed it, the press would OPEN
     // edit mode again and leave you stuck in it. After the press, check that the edit closed; a press the game
     // dropped (a hitch, a low frame rate) is sent once more, so you are never left holding the edit tool.
-    bool ConfirmEdit(LONG Vk, const char* Why) {
-        WaitForFrames(2, 120); // the game has handled your release (or the reset) by then
+    bool ConfirmEdit(LONG Vk, const char* Why, LONG Frames = 2) {
+        WaitForFrames(Frames, 120); // the game has handled your release by then
         if (!InEditTool) { EditLog("edit on release: the edit was already closed, no confirm sent"); return false; }
         SendButtonPress(Vk);
         EditIgnoreUntil = GetTickCount64() + 30;
@@ -550,7 +576,7 @@ namespace {
         if (!WaitForFrames(1, 60) || !InEditTool) return;
         ResetPressedAt = 0;
         SendReset(ResetKeyCode);
-        ConfirmEdit(EditKeyCode, "reset on release: build reset and confirmed");
+        ConfirmEdit(EditKeyCode, "reset on release: build reset and confirmed", 0); // SendReset already waited
         // The reset confirmed this edit, so letting go of the edit key or select must not confirm again.
         EditOpenedByPress = false; SelectInEdit = false;
     }
@@ -559,7 +585,7 @@ namespace {
         const ULONGLONG Now = GetTickCount64();
         if (!GameHasInput()) {
             EditKeyHeld = false; SelectHeld = false; SelectInEdit = false;
-            ResetKeyHeld = false; ResetPressedAt = 0; EditKeyDownAt = 0;
+            ResetKeyHeld = false; ResetPressedAt = 0; ResetSentAt = 0; EditKeyDownAt = 0;
             return;
         }
         PollReset();

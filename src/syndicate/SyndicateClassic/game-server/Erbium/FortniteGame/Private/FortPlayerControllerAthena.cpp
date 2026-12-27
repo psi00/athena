@@ -1540,7 +1540,8 @@ void AFortPlayerControllerAthena::ServerBeginEditingBuildingActor(UObject* Conte
 			}, FFortItemEntry::Size());
 		if (!EditToolEntry)
 		{
-			SetEditingPlayer(Building, nullptr);
+			if (Building->EditingPlayer == PlayerState)
+				SetEditingPlayer(Building, nullptr);
 			return;
 		}
 
@@ -1554,6 +1555,8 @@ void AFortPlayerControllerAthena::ServerBeginEditingBuildingActor(UObject* Conte
 		EditTool->ForceNetUpdate();
 		EditTool->OnRep_EditActor();
 	}
+	else if (Building->EditingPlayer == PlayerState) // no edit tool in hand: don't leave the piece locked
+		SetEditingPlayer(Building, nullptr);
 }
 
 
