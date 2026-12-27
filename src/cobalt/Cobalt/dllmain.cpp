@@ -207,9 +207,14 @@ DWORD WINAPI Main(LPVOID)
     Memcury::VEHHook::Init();
 #endif
 
-    auto tLog = [](const char* phase) {
+    // The launcher looks for these files in the current user's temp folder.
+    wchar_t tempDir[MAX_PATH + 1] = {};
+    const DWORD tempLength = GetTempPathW(MAX_PATH + 1, tempDir);
+    const std::wstring tempFolder = tempLength > 0 && tempLength <= MAX_PATH ? tempDir : L"";
+
+    auto tLog = [&](const char* phase) {
         FILE* f = nullptr;
-        if (fopen_s(&f, "C:\\Users\\James\\AppData\\Local\\Temp\\cobalt-timing.log", "a") == 0 && f)
+        if (!tempFolder.empty() && _wfopen_s(&f, (tempFolder + L"cobalt-timing.log").c_str(), L"a") == 0 && f)
         {
             fprintf(f, "%llu %s\n", (unsigned long long)GetTickCount64(), phase);
             fclose(f);
@@ -237,9 +242,8 @@ DWORD WINAPI Main(LPVOID)
         // File signal too: named events from inside the game process proved
         // unreliable (launcher never saw this one), files just work. The
         // launcher spawns the game suspended and resumes it once this lands.
-        char readyPath[MAX_PATH];
-        wsprintfA(readyPath, "C:\\Users\\James\\AppData\\Local\\Temp\\athena-cobalt-ready-%lu.txt", GetCurrentProcessId());
-        HANDLE hFile = CreateFileA(readyPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const std::wstring readyPath = tempFolder + L"athena-cobalt-ready-" + std::to_wstring(GetCurrentProcessId()) + L".txt";
+        HANDLE hFile = tempFolder.empty() ? INVALID_HANDLE_VALUE : CreateFileW(readyPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (hFile != INVALID_HANDLE_VALUE)
         {
             DWORD written = 0;
