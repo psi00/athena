@@ -448,7 +448,7 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
             {
                 const std::string Name = Def->Name.ToString().c_str();
                 if (Syndicate1440VaultedItem(Name)) continue;
-                if (Standard1440 && !Syndicate1440LootAllowed(Name))
+                if (Standard1440 ? !Syndicate1440LootAllowed(Name) : !Syndicate1440SpecialGroupAllowed(Name))
                     continue;
             }
         }

@@ -85,16 +85,29 @@ inline bool Syndicate1440EventItem(std::string_view Name)
     return Name.rfind("WID_HighTower_", 0) == 0
         || Name.rfind("AGID_Athena_Keycard_", 0) == 0
         || Name.rfind("WID_Special_FiendHunter_", 0) == 0
-        || Name.rfind("WID_Figment_Launcher_Pumpkin_", 0) == 0;
+        || Name.rfind("WID_Figment_Launcher_Pumpkin_", 0) == 0
+        || Name.rfind("WID_Athena_WitchBroom", 0) == 0
+        || Name.rfind("WID_VampireStake_", 0) == 0
+        || Name.find("Candy") != std::string_view::npos
+        || Name.find("JellyBeans") != std::string_view::npos
+        || Name.find("Taffy") != std::string_view::npos;
 }
 
 // Bots should be able to use event-only weapons they find (Fiend Hunter Crossbow, Pumpkin
-// Launcher), but boss mythics/keycards stay out of their normal gun pool.
+// Launcher, Wood Stake Shotgun), but boss mythics/keycards stay out of their normal gun pool.
 inline bool Syndicate1440BotLootItem(std::string_view Name)
 {
     return Syndicate1440LootPoolItem(Name)
         || Name.rfind("WID_Special_FiendHunter_", 0) == 0
-        || Name.rfind("WID_Figment_Launcher_Pumpkin_", 0) == 0;
+        || Name.rfind("WID_Figment_Launcher_Pumpkin_", 0) == 0
+        || Name.rfind("WID_VampireStake_", 0) == 0;
+}
+
+// Special POI/event groups are still positive-filtered: standard pool items, explicit event/boss
+// items, and non-item table entries (ammo/resources) only.
+inline bool Syndicate1440SpecialGroupAllowed(std::string_view Name)
+{
+    return !Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name) || Syndicate1440EventItem(Name);
 }
 
 // Vaulted / old-Chapter items that must never roll in Chapter 2 Season 4, even from special POI or

@@ -36,6 +36,7 @@ int main() {
         CHECK(!UsableGunName("Athena_Medkit", 19.10), "not a gun");
         CHECK(UsableGunName("WID_Special_FiendHunter_Athena_VR_Ore_T03", 14.40), "Fortnitemares crossbow");
         CHECK(UsableGunName("WID_Figment_Launcher_Pumpkin_Athena_UC_Ore_T03", 14.40), "Fortnitemares pumpkin launcher");
+        CHECK(!UsableGunName("WID_Special_FiendHunter_Athena_VR_Ore_T03", 13.40) && !UsableGunName("WID_Figment_Launcher_Pumpkin_Athena_UC_Ore_T03", 15.10), "Fortnitemares guns gated to 14.40-14.60");
     }
     { // Towns.
         CHECK(PoiName("Athena_POI_City_001") == "Athena_POI_City_001" && PoiName("Apollo_POI_Harbor") == "Athena_POI_Harbor", "named levels");

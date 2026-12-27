@@ -144,7 +144,15 @@ int main() {
     CHECK(!Syndicate1440BotLootItem("AGID_Athena_Keycard_Tomato"), "keycard stays out of bot pool");
     CHECK(Syndicate1440BotLootItem("WID_Special_FiendHunter_Athena_VR_Ore_T03"), "event crossbow usable by bots");
     CHECK(Syndicate1440BotLootItem("WID_Figment_Launcher_Pumpkin_Athena_UC_Ore_T03"), "event pumpkin launcher usable by bots");
+    CHECK(Syndicate1440BotLootItem("WID_VampireStake_Shotgun_R"), "event wood stake shotgun usable by bots");
     CHECK(Syndicate1440BotLootItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "standard 14.40 gun usable by bots");
+
+    // Special POI/event groups use a positive filter: pool + event items + non-item rows.
+    CHECK(Syndicate1440SpecialGroupAllowed("WID_Shotgun_Combat_Athena_R_Ore_T03"), "pool item allowed in special group");
+    CHECK(Syndicate1440SpecialGroupAllowed("WID_HighTower_Tomato_Repulsors"), "event item allowed in special group");
+    CHECK(Syndicate1440SpecialGroupAllowed("AthenaAmmoDataShells"), "ammo allowed in special group");
+    CHECK(!Syndicate1440SpecialGroupAllowed("WID_Pistol_AutoHeavy_Athena_R_Ore_T03"), "unlisted old item blocked in special group");
+    CHECK(!Syndicate1440SpecialGroupAllowed("WID_Shotgun_SemiAuto_Athena_R_Ore_T03"), "vaulted tactical shotgun blocked in special group");
     CHECK(!Syndicate1440VaultedItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "normal 14.40 shotgun is not vaulted");
 
     // Non-item loot table entries (ammo, resources) are untouched by the item allowlist.
