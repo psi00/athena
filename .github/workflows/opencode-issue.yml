@@ -1,0 +1,101 @@
+name: OpenCode Issue Investigation
+
+on:
+  issues:
+    types: [opened]
+
+concurrency:
+  group: opencode-issue-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  investigate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENCODE_MODEL: opencode-go/deepseek-v4.1-flash
+    steps:
+      - name: Check API key
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          if [ -z "$OPENCODE_API_KEY" ]; then
+            echo "::error::Add an OPENCODE_API_KEY repository secret (OpenCode Go API key)."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: dev
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install OpenCode
+        env:
+          OPENCODE_VERSION: 2.6.7
+        run: |
+          set -euo pipefail
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$OPENCODE_VERSION"
+
+      - name: Prepare issue context
+        env:
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+        run: |
+          mkdir -p /tmp/opencode
+          jq -n \
+            --arg number "$ISSUE_NUMBER" \
+            --arg title "$ISSUE_TITLE" \
+            --arg body "$ISSUE_BODY" \
+            --arg author "$ISSUE_AUTHOR" \
+            --arg url "$ISSUE_URL" \
+            '{number: $number, title: $title, body: $body, author: $author, url: $url}' \
+            > /tmp/opencode/issue.json
+          cat > /tmp/opencode/prompt.txt <<'EOF'
+          You are investigating a newly opened GitHub issue in this repository. This is an automated, read-only investigation: do not edit files, commit, push, or open or merge pull requests.
+
+          Read AGENTS.md first. The issue metadata is in /tmp/opencode/issue.json. Search the repository and relevant code to determine:
+          - what the reporter is seeing and whether the report has enough detail
+          - the likely root cause and relevant files, functions, or subsystems
+          - a concrete reproduction or investigation path
+          - suggested next steps or a focused fix direction
+
+          Write a concise GitHub comment in Markdown with:
+          1. What you found, with file paths and symbols.
+          2. Likely cause or current best hypothesis; say clearly when uncertain.
+          3. Reproduction or what to check next.
+          4. Missing information, if any.
+
+          Only report things you verified in the repository. Do not claim a fix was made or tested. If the issue cannot be investigated from the repository alone, say what is missing.
+          EOF
+
+      - name: Run OpenCode investigation
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          opencode run --standalone --archived --auto \
+            --model "$OPENCODE_MODEL" \
+            --title "Issue investigation #$ISSUE_NUMBER" \
+            "$(cat /tmp/opencode/prompt.txt)" \
+            > /tmp/opencode/reply.md
+
+      - name: Post investigation comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ ! -s /tmp/opencode/reply.md ]; then
+            echo "::error::OpenCode returned an empty investigation."
+            exit 1
+          fi
+          gh issue comment "$ISSUE_NUMBER" --body-file /tmp/opencode/reply.md
