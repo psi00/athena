@@ -23,21 +23,26 @@ jobs:
       OPENCODE_MODEL: opencode-go/deepseek-v4.1-flash
     steps:
       - name: Check API key
+        id: api_key
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
-          if [ -z "$OPENCODE_API_KEY" ]; then
-            echo "::error::Add an OPENCODE_API_KEY repository secret (OpenCode Go API key)."
-            exit 1
+          if [ -n "$OPENCODE_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::OPENCODE_API_KEY secret is not set; skipping OpenCode review."
+            echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout repository
+        if: steps.api_key.outputs.present == 'true'
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Install OpenCode
+        if: steps.api_key.outputs.present == 'true'
         env:
           OPENCODE_VERSION: 2.6.7
         run: |
@@ -45,6 +50,7 @@ jobs:
           curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$OPENCODE_VERSION"
 
       - name: Prepare PR context
+        if: steps.api_key.outputs.present == 'true'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -86,6 +92,7 @@ jobs:
           EOF
 
       - name: Run OpenCode review
+        if: steps.api_key.outputs.present == 'true'
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -98,6 +105,7 @@ jobs:
             > /tmp/opencode/reply.md
 
       - name: Post review comment
+        if: steps.api_key.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
