@@ -897,7 +897,7 @@ static AFortPlayerPawnAthena* SyndicateSpawnExtraHenchman(
     auto State = (AFortPlayerStateAthena*)NewPawn->PlayerState;
     NewPawn->bReplicates = true; NewPawn->bAlwaysRelevant = true; NewPawn->bCanBeDamaged = true;
     NewPawn->NetCullDistanceSquared = 625000000.f;
-    bool IsBoss = BotName.find("POI") != std::string::npos || BotName.find("Boss") != std::string::npos;
+    bool IsBoss = (BossKeyOverride && *BossKeyOverride) || BotName.find("POI") != std::string::npos || BotName.find("Boss") != std::string::npos;
     float SpawnHealth = IsBoss ? 400.f : 100.f;
     NewPawn->SetMaxHealth(SpawnHealth); NewPawn->SetHealth(SpawnHealth);
     if (IsBoss)
@@ -2742,6 +2742,64 @@ static bool SyndicateTraceGround(const FVector& Anchor, FVector& Out)
     return Found;
 }
 
+// The boss's own bot data, looked up in the asset registry because its folder is not known. It carries the
+// right pawn, voice and weapon. Null when this build has none or it can not be loaded.
+static UObject* SyndicateGasketBotData(const char* Token, const UClass* BDClass)
+{
+    static std::vector<std::pair<std::wstring, std::string>> Found;
+    static bool Searched = false;
+    if (!Searched)
+    {
+        Searched = true;
+        for (auto& [Path, Asset] : SyndicateRegistryAssets(L"FortAthenaAIBotCustomizationData"))
+        {
+            std::string Full = SyndicateNormToken(std::string(Path.begin(), Path.end()));
+            if (Full.find("gasket") == std::string::npos && Full.find("hightower") == std::string::npos) continue;
+            Found.emplace_back(Path, SyndicateNormToken(std::string(Asset.begin(), Asset.end())));
+            printf("[Syndicate][AITest] gasket bot data in build: %ls\n", Path.c_str());
+        }
+        if (Found.empty()) printf("[Syndicate][AITest] no gasket bot data in this build\n");
+    }
+    // Several entries can carry the hero's name (allies, minions): the one named after a boss goes first.
+    for (bool WantBoss : { true, false })
+        for (auto& [Path, Asset] : Found)
+        {
+            if (Asset.find(Token) == std::string::npos || (Asset.find("boss") != std::string::npos) != WantBoss) continue;
+            if (Asset.find("hench") != std::string::npos || Asset.find("robot") != std::string::npos) continue;
+            auto Data = (UObject*)StaticLoadObject(Path.c_str(), BDClass);
+            printf("[Syndicate][AITest] gasket bot data %ls %s\n", Path.c_str(), Data ? "loaded" : "could not be loaded");
+            if (Data) return Data;
+        }
+    return nullptr;
+}
+
+// Write the sound-related fields of a boss pawn to the log, to see where a wrong voice comes from.
+static void SyndicateLogBossAudio(AFortPlayerPawnAthena* Pawn, const char* BossKey)
+{
+    if (!Pawn || !Pawn->Class || VersionInfo.FortniteVersion < 12.10) return;
+    constexpr uint64 ObjectPropertyFlag = 0x10000;
+    printf("[Syndicate][AITest] boss audio %s: pawn class %s\n", BossKey, Pawn->Class->Name.ToString().c_str());
+    for (const UStruct* Type = Pawn->Class; Type; Type = Type->GetSuper())
+        for (const UField* Prop = Type->GetChildProperties(); Prop; Prop = Prop->FField_GetNext())
+        {
+            std::string Name = Prop->FField_GetName().ToString().c_str();
+            std::string Key = SyndicateNormToken(Name);
+            bool Wanted = false;
+            for (auto Word : { "sound", "audio", "voice", "dialog", "speech", "bark" })
+                if (Key.find(Word) != std::string::npos) Wanted = true;
+            if (!Wanted) continue;
+            auto FieldClass = *(void**)(__int64(Prop) + 0x8);
+            std::string Value = "-";
+            if (*(uint64*)(__int64(FieldClass) + 0x10) & ObjectPropertyFlag)
+            {
+                auto Obj = GetFromOffset<UObject*>(Pawn, GetFromOffset<uint32>(Prop, Offsets::Offset_Internal));
+                Value = !Obj ? "null" : SyndicateSafeObject(Obj) ? Obj->Name.ToString().c_str() : "?";
+            }
+            printf("[Syndicate][AITest] boss audio %s: %s.%s = %s\n", BossKey, Type->Name.ToString().c_str(), Name.c_str(), Value.c_str());
+        }
+    fflush(stdout);
+}
+
 // 14.40 Marvel bosses live in the Gasket GameFeature, not the MANG POI overlays. Spawn them
 // ourselves at the three POI overlay centres, tracing to the ground before creating the bot.
 static void SyndicateSpawnGasketBosses()
@@ -2764,10 +2822,11 @@ static void SyndicateSpawnGasketBosses()
     if (Now < NextAttempt) return;
     NextAttempt = Now + 1000;
     struct FGasketBossSpawn { const wchar_t* Outfit; const wchar_t* Name; const char* BossKey; const char* Token; FVector Anchor; std::vector<std::vector<std::string>> Loot; };
+    // Only the _CoreBR items are the Battle Royale versions; others can replace the player's outfit.
     static const FGasketBossSpawn Table[] = {
         { L"/Game/Athena/Items/Cosmetics/Characters/CID_843_Athena_Commando_M_HightowerTomato_Casual.CID_843_Athena_Commando_M_HightowerTomato_Casual",
           L"Iron Man", "IronMan", "tomato", FVector(27136.0, 45056.0, 3072.0),
-          { { "WID_HighTower_Tomato_Repulsors", "WID_HighTower_Tomato_Repulsor_CoreBR" },
+          { { "WID_HighTower_Tomato_Repulsor_CoreBR", "WID_HighTower_Tomato_Repulsors" },
             { "WID_HighTower_Tomato_RepulsorCannon_CoreBR" }, { "AGID_Athena_Keycard_Tomato" } } },
         { L"/Game/Athena/Items/Cosmetics/Characters/CID_846_Athena_Commando_M_HightowerDate.CID_846_Athena_Commando_M_HightowerDate",
           L"Doctor Doom", "DoctorDoom", "date", FVector(65536.0, -15872.0, -3072.0),
@@ -2782,8 +2841,8 @@ static void SyndicateSpawnGasketBosses()
     auto BotManager = GameMode ? (UFortServerBotManagerAthena*)GameMode->ServerBotManager : nullptr;
     if (!BotManager) return;
     auto BDClass = FindClass("FortAthenaAIBotCustomizationData");
-    // NOTE: these bosses reuse BotData_MANG_POI_Agency_2 for the boss pawn/controller and
-    // behaviour tree, so they fight with Midas's startup weapon. Their drops come from Loot below.
+    // Fallback for a boss whose own bot data is missing: BotData_MANG_POI_Agency_2 brings a working pawn,
+    // controller and behaviour tree, but also Midas's voice and startup weapon. Drops come from Loot.
     UObject* Base = nullptr;
     if (BDClass)
     {
@@ -2854,8 +2913,11 @@ static void SyndicateSpawnGasketBosses()
             if (!Logged[I]) { Logged[I] = true; printf("[Syndicate][AITest] gasket boss wait %ls anchor=%.0f,%.0f,%.0f\n", Table[I].Name, Table[I].Anchor.X, Table[I].Anchor.Y, Table[I].Anchor.Z); }
             continue;
         }
-        auto Spawned = SyndicateSpawnExtraHenchman(BotManager, Base, Loc, FRotator{}, nullptr,
-            GameMode, GameState, SyndicateCurrentHumanTeam(), Table[I].Outfit, Table[I].BossKey, Table[I].Name);
+        AFortPlayerPawnAthena* Spawned = nullptr;
+        for (auto Data : { SyndicateGasketBotData(Table[I].Token, BDClass), Base })
+            if (Data && !Spawned)
+                Spawned = SyndicateSpawnExtraHenchman(BotManager, Data, Loc, FRotator{}, nullptr,
+                    GameMode, GameState, SyndicateCurrentHumanTeam(), Table[I].Outfit, Table[I].BossKey, Table[I].Name);
         if (Spawned)
         {
             Done[I] = true;
@@ -2864,6 +2926,7 @@ static void SyndicateSpawnGasketBosses()
                 if (R.Pawn == Spawned) { R.PatrolPath = Loop; R.BossLoot = Table[I].Loot; break; }
             printf("[Syndicate][AITest] gasket boss spawned %ls at %.0f,%.0f,%.0f pawn=%s\n",
                 Table[I].Name, Loc.X, Loc.Y, Loc.Z, Spawned->Name.ToString().c_str());
+            SyndicateLogBossAudio(Spawned, Table[I].BossKey);
         }
     }
 }
