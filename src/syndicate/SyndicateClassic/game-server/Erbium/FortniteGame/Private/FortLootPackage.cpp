@@ -266,7 +266,7 @@ bool SyndicateInChapter2LootPool(const UObject* Item)
     const std::string Name = Item->Name.ToString().c_str();
     // With the classic switch on, the Chapter 1 AR and pump are part of the season (they replace the Chapter 2 ones).
     if (SyndicateClassicArPumpOn() && SyndicateIsClassicArPump(Name)) return true;
-    // 14.40 uses the curated v14.40 pool (the build's tables still carry vaulted items such as the Scoped AR).
+    // C2S4 (14.40-14.60) uses the curated season pool (the build's tables still carry vaulted items such as the Scoped AR).
     if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
         return Syndicate1440LootPoolItem(Name);
     SyndicateBuildChapter2Pool();
@@ -417,12 +417,17 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
         }
         // Season X: vaulted weapons (Heavy Shotgun) never roll.
         if (SyndicateVaultedThisSeason(Val->ItemDefinition.Get()) || (VersionInfo.FortniteVersion >= 10 && VersionInfo.FortniteVersion < 11 && Val->LootPackageCall.ToString().find("SlugFire") != std::string::npos)) continue;
-        // 14.40: standard chest/floor/supply/llama groups only roll the v14.40 pool.
-        if (SyndicateIs1440Patch(VersionInfo.FortniteVersion) && Syndicate1440StandardLootGroup(TierGroup.ToString().c_str()))
+        // 14.40-14.60 (C2S4): vaulted/old items never roll anywhere; standard chest/floor/supply/llama
+        // groups are additionally restricted to the curated season pool.
+        if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
         {
             if (auto Def = Val->ItemDefinition.Get())
-                if (!Syndicate1440LootAllowed(Def->Name.ToString().c_str()))
+            {
+                const std::string Name = Def->Name.ToString().c_str();
+                if (Syndicate1440VaultedItem(Name)) continue;
+                if (Syndicate1440StandardLootGroup(TierGroup.ToString().c_str()) && !Syndicate1440LootAllowed(Name))
                     continue;
+            }
         }
 		LPGroups.Add(Val);
 	}

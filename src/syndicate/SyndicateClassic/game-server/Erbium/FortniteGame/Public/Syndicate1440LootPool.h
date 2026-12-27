@@ -1,16 +1,19 @@
 #pragma once
 #include <string_view>
 
-// Chapter 2: Season 4 (Update v14.40) Battle Royale loot pool.
+// Chapter 2: Season 4 (14.40 - 14.60) Battle Royale loot pool.
 // Source: https://fortnite.weirdgloop.org/w/Chapter_2:_Season_4#Update_v14.40
 // (the season's Loot Pool page plus the v14.40 patch notes: Charge Shotgun and Rocket Launcher
-// vaulted; Fiend Hunter Crossbow and Pumpkin Launcher unvaulted).
-// Used for 14.40 only: chest/floor/supply/llama rolls and bot loadouts must stay inside this pool,
-// so old traps (Launch Pad, Jump Pad, Retractable Floor Spikes), vaulted Chapter 1 weapons and the
-// vaulted Charge Shotgun / Rocket Launcher are never rolled or carried.
+// vaulted; Fortnitemares added the Fiend Hunter Crossbow (Ghostly GHOST Henchmen at The Ruins only)
+// and the Pumpkin Launcher (event/Rocket Launcher reskin). Those event weapons stay out of this
+// standard-pool allowlist and remain handled by their own event/POI loot tables).
+// Used for all Chapter 2 Season 4 builds (14.40 through 14.60): chest/floor/supply/llama rolls and
+// bot loadouts must stay inside this pool, so old traps (Launch Pad, Jump Pad, Retractable Floor
+// Spikes), vaulted Chapter 1 weapons and the vaulted Charge Shotgun / Rocket Launcher are never
+// rolled or carried.
 inline bool SyndicateIs1440Patch(float Version)
 {
-    return Version >= 14.40f && Version < 14.50f;
+    return Version >= 14.40f && Version < 15.00f;
 }
 
 inline bool Syndicate1440LootPoolItem(std::string_view Name)
@@ -70,6 +73,22 @@ inline bool Syndicate1440LootType(std::string_view Name)
 inline bool Syndicate1440LootAllowed(std::string_view Name)
 {
     return !Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name);
+}
+
+// Vaulted / old-Chapter items that must never roll in Chapter 2 Season 4, even from special POI or
+// event tier groups that keep their own tables (e.g. Stark/Doom chests). Event-only 14.40 items
+// such as the Fiend Hunter Crossbow are not listed here and stay available through their own tables.
+inline bool Syndicate1440VaultedItem(std::string_view Name)
+{
+    return Name.rfind("WID_Assault_Surgical_", 0) == 0    // Scoped Assault Rifle (vaulted 14.20)
+        || Name.rfind("WID_Shotgun_SlugFire_", 0) == 0   // Charge Shotgun (vaulted 14.40)
+        || Name.rfind("WID_Launcher_Rocket_", 0) == 0    // Rocket Launcher (vaulted 14.40)
+        || Name.find("Jump_Pad") != std::string_view::npos
+        || Name.find("Launch_Pad") != std::string_view::npos
+        || Name.find("Spike") != std::string_view::npos
+        || Name.find("Campfire") != std::string_view::npos
+        || Name.find("ContextTrap") != std::string_view::npos
+        || Name == "Athena_PurpleStuff";                 // Slurp Juice (not in the C2S4 pool)
 }
 
 // Standard loot tier groups whose item rows must belong to the 14.40 pool. Special POI/event

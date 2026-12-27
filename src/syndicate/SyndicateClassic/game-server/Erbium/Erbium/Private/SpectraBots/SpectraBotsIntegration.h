@@ -5917,9 +5917,9 @@ namespace SpectraBots
         ++StatMobility;char Line[200];snprintf(Line,sizeof(Line),"mobility: grappled %.0f toward zone (remaining=%.0f storm=%d charges left=%d)\n",Length,Remaining,int(InStorm),B.GrappleCharges);AppendBotLog(Line);
         return true;
     }
-    // Mobility items (launch pad / Rift-To-Go) for long or urgent rotations. One use each, consumed
-    // from the bot's supplies; the bot then glides toward its rotation target and resumes on landing.
-    // A grappler is tried first for shorter hops.
+    // Mobility items (launch pad / Rift-To-Go / Shockwave Grenade / Bouncer) for long or urgent
+    // rotations. One use each, consumed from the bot's supplies; the bot then glides toward its
+    // rotation target and resumes on landing. A grappler is tried first for shorter hops.
     inline bool TryBotMobility(Bot& B,FVector P,bool InStorm){
         if(B.MobilityFlight>0 || B.MobilityCooldown>0 || !B.RotatingToZone)return false;
         auto Remaining=FlatDistance(P,B.ZoneDestination);
@@ -5928,13 +5928,17 @@ namespace SpectraBots
         // Loot first: an unarmed bot keeps looting and only burns its item when the storm forces it.
         if(!InStorm && (!B.HasGun || B.Inventory.size()<2))return false;
         if(B.EnemyVisible && B.Enemy.Get() && FlatDistance(P,B.Enemy.Get()->K2_GetActorLocation())<3000)return false;
-        auto Slot=std::find_if(B.Supplies.begin(),B.Supplies.end(),[](const auto& S){if(!S.first || S.second<=0)return false;auto N=S.first->Name.ToString();return N.find("Launch_Pad")!=std::string::npos || N.find("Rift")!=std::string::npos;});
+        auto Slot=std::find_if(B.Supplies.begin(),B.Supplies.end(),[](const auto& S){if(!S.first || S.second<=0)return false;auto N=S.first->Name.ToString();return N.find("Launch_Pad")!=std::string::npos || N.find("Rift")!=std::string::npos || N.find("ShockGrenade")!=std::string::npos || N.find("BouncePad")!=std::string::npos;});
         if(Slot==B.Supplies.end())return TryBotGrapple(B,P,InStorm);
         if(BotMoveMode((RoamingMovement*)B.Pawn->CharacterMovement)!=1){B.MobilityCooldown=1.f;return false;}
         // Need open sky: a roof, bridge or tree overhead would waste the item.
         auto Up=P;Up.Z+=2500;bool Hit=false;FVector Pt{},Nm{};AActor* A=nullptr;
         if(!ProbeGround(B.Pawn,P,Up,8,Hit,Pt,Nm,&A) || Hit){B.MobilityCooldown=3.f;AppendBotLog("mobility: no open sky here, keep rotating\n");return false;}
-        const bool Rift=Slot->first->Name.ToString().find("Rift")!=std::string::npos;
+        const std::string MobilityName=Slot->first->Name.ToString().c_str();
+        const bool Rift=MobilityName.find("Rift")!=std::string::npos;
+        const bool Shock=MobilityName.find("ShockGrenade")!=std::string::npos;
+        const bool Bounce=MobilityName.find("BouncePad")!=std::string::npos;
+        const char* MobilityLabel=Rift?"Rift-To-Go":Shock?"Shockwave Grenade":Bounce?"Bouncer":"launch pad";
         double DX=B.ZoneDestination.X-P.X,DY=B.ZoneDestination.Y-P.Y,L=(std::max)(1.,sqrt(DX*DX+DY*DY));DX/=L;DY/=L;
         if(B.Harvesting)FinishHarvest(B);StopBotFire(B);EndBotBuild(B);
         if(auto M=(RoamingMovement*)B.Pawn->CharacterMovement)M->StopMovementImmediately();
@@ -5944,7 +5948,7 @@ namespace SpectraBots
         if(!Ok){B.MobilityCooldown=5.f;return false;}
         --Slot->second;B.MobilityKind=Rift?2:1;B.MobilityFlight=45.f;B.MobilityAge=0;B.MobilityApex=Rift;B.MobilityStart=P;B.MobilityLastZ=float(Rift?P.Z+9000:P.Z);B.MobilityGoal=B.ZoneDestination;
         B.HoldBoxed=false;B.PanicFaces=0;B.RampPushTime=0;B.EscapeTime=0;B.FrozenTime=0;
-        ++StatMobility;char Line[200];snprintf(Line,sizeof(Line),"mobility: %s used toward zone remaining=%.0f storm=%d bot=%s\n",Rift?"Rift-To-Go":"launch pad",Remaining,int(InStorm),std::string(B.DisplayName.begin(),B.DisplayName.end()).c_str());AppendBotLog(Line);
+        ++StatMobility;char Line[200];snprintf(Line,sizeof(Line),"mobility: %s used toward zone remaining=%.0f storm=%d bot=%s\n",MobilityLabel,Remaining,int(InStorm),std::string(B.DisplayName.begin(),B.DisplayName.end()).c_str());AppendBotLog(Line);
         return true;
     }
     // Highest drop (feet to landing) a bot takes on purpose. Fortnite's fall damage starts a little above
@@ -6248,7 +6252,8 @@ namespace SpectraBots
 
     // Launch pad escape: hurt, being shot, no materials (or no room) to box up and the shooter close by:
     // launch away from them, toward the safe zone, and glide out (same flight as the rotation pad). Only with
-    // a launch pad the bot actually picked up in this season, open sky above, and not mid build fight.
+    // a launch pad / Shockwave Grenade / Bouncer the bot actually picked up in this season, open sky above,
+    // and not mid build fight.
     inline bool TryBotPadEscape(Bot& B,FVector P,bool InStorm){
         B.PadEscapeCooldown-=.1f;
         if(B.MobilityFlight>0 || B.MobilityCooldown>0 || B.PadEscapeCooldown>0 || InStorm)return false;
@@ -6259,7 +6264,7 @@ namespace SpectraBots
         AActor* Threat=B.FireThreat.Get();if(!Threat)Threat=B.Enemy.Get();if(!Threat)return false;
         auto Q=Threat->K2_GetActorLocation();const double D=FlatDistance(P,Q);
         if(D>2200 || D<150)return false;
-        auto Slot=std::find_if(B.Supplies.begin(),B.Supplies.end(),[](const auto& S){return S.first && S.second>0 && S.first->Name.ToString().find("Launch_Pad")!=std::string::npos;});
+        auto Slot=std::find_if(B.Supplies.begin(),B.Supplies.end(),[](const auto& S){if(!S.first || S.second<=0)return false;auto N=S.first->Name.ToString();return N.find("Launch_Pad")!=std::string::npos || N.find("ShockGrenade")!=std::string::npos || N.find("BouncePad")!=std::string::npos;});
         if(Slot==B.Supplies.end())return false;
         if(BotMoveMode((RoamingMovement*)B.Pawn->CharacterMovement)!=1)return false;
         B.PadEscapeCooldown=2.f;
@@ -6280,7 +6285,9 @@ namespace SpectraBots
         if(!LaunchBot(B,V))return false;
         --Slot->second;B.MobilityKind=1;B.MobilityFlight=45.f;B.MobilityAge=0;B.MobilityApex=false;B.MobilityStart=P;B.MobilityLastZ=float(P.Z);B.MobilityGoal=Goal;
         B.HoldBoxed=false;B.PanicFaces=0;B.RampPushTime=0;B.EscapeTime=0;B.FrozenTime=0;
-        ++StatMobility;char Line[160];snprintf(Line,sizeof(Line),"mobility: launch pad escape (health+shield %.0f, shooter %.0f away)\n",Vitals,D);AppendBotLog(Line);
+        const std::string EscapeName=Slot->first->Name.ToString().c_str();
+        const char* EscapeLabel=EscapeName.find("ShockGrenade")!=std::string::npos?"Shockwave Grenade":EscapeName.find("BouncePad")!=std::string::npos?"Bouncer":"launch pad";
+        ++StatMobility;char Line[160];snprintf(Line,sizeof(Line),"mobility: %s escape (health+shield %.0f, shooter %.0f away)\n",EscapeLabel,Vitals,D);AppendBotLog(Line);
         return true;
     }
     // Spawns a trap actor on a building piece. Kept free of C++ objects so the structured-exception guard
@@ -6293,19 +6300,20 @@ namespace SpectraBots
         }__except(EXCEPTION_EXECUTE_HANDLER){Trap=nullptr;}
         return Trap;
     }
-    // Box defense with a damage trap: the inside of the wall facing the opponent who is working on our box,
-    // so breaking or editing in through it costs them. Uses a damage trap the bot looted (season's own item).
+    // Box defense with a damage trap (or 14.40's Fire Trap): the inside of the wall facing the opponent
+    // who is working on our box, so breaking or editing in through it costs them. Uses a trap the bot
+    // looted (season's own item).
     inline bool TryBotPlaceTrap(Bot& B,ABuildingSMActor* Wall,FVector P){
         if(!Wall || Wall->bDestroyed || B.TrapCooldown>0)return false;
         auto Slot=std::find_if(B.Supplies.begin(),B.Supplies.end(),[](const auto& S){if(!S.first || S.second<=0)return false;auto N=S.first->Name.ToString();
-            return N.rfind("TID_",0)==0 && (N.find("Spike")!=std::string::npos || N.find("Electric")!=std::string::npos || N.find("Damage")!=std::string::npos);});
+            return N.rfind("TID_",0)==0 && (N.find("Spike")!=std::string::npos || N.find("Electric")!=std::string::npos || N.find("Damage")!=std::string::npos || N.find("FrostedTips")!=std::string::npos);});
         if(Slot==B.Supplies.end())return false;
         B.TrapCooldown=6.f;
         static auto TrapBase=FindClass("BuildingTrap");
         auto Deco=(UFortDecoItemDefinition*)Slot->first;
         const UClass* Cls=Deco->HasBlueprintClass()?Deco->BlueprintClass.Get():nullptr;
         bool IsTrap=false;for(const UStruct* C=Cls;C && !IsTrap;C=(const UStruct*)C->GetSuper())IsTrap=C==(const UStruct*)TrapBase;
-        if(!Cls || !TrapBase || !IsTrap){static bool Logged=false;if(!Logged){Logged=true;AppendBotLog("trap: no trap class for this build's damage trap\n");}--Slot->second;return false;}
+        if(!Cls || !TrapBase || !IsTrap){static bool Logged=false;if(!Logged){Logged=true;AppendBotLog("trap: no trap class for this build's looted trap\n");}--Slot->second;return false;}
         // A trap sits on the piece's transform; turn it to face the inside of the box (where the bot is).
         auto L=Wall->K2_GetActorLocation();auto R=Wall->K2_GetActorRotation();
         {const double Yaw=R.Yaw*3.141592653589793/180.;const double FX=cos(Yaw),FY=sin(Yaw);
@@ -6315,7 +6323,7 @@ namespace SpectraBots
         Trap->bPlayerPlaced=true;if(Trap->HasbCanBeDamaged())Trap->bCanBeDamaged=true;Trap->Team=B.State->TeamIndex;if(Trap->HasTeamIndex())Trap->TeamIndex=B.State->TeamIndex;
         if(auto O=Trap->GetOffset("AttachedTo");O!=uint32(-1))GetFromOffset<ABuildingSMActor*>(Trap,O)=Wall;
         Trap->ForceNetUpdate();--Slot->second;
-        AppendBotLog("trap: placed a damage trap on the box wall facing the opponent\n");
+        AppendBotLog("trap: placed a trap on the box wall facing the opponent\n");
         return true;
     }
 
@@ -6591,7 +6599,8 @@ namespace SpectraBots
         if(B.HasGun && !B.ThrowablesSupplied){
             if(B.ThrowableRoll<0)B.ThrowableRoll=rand()%4;
             bool Frag=B.ThrowableRoll==2 || B.ThrowableRoll==3 || Add(L"/Game/Athena/Items/Consumables/Grenade/Athena_Grenade.Athena_Grenade",3);
-            bool Dance=B.ThrowableRoll==1 || B.ThrowableRoll==3 || VersionInfo.FortniteVersion>=11 || Add(L"/Game/Athena/Items/Consumables/DanceGrenade/Athena_DanceGrenade.Athena_DanceGrenade",2); // no Boogie Bombs in Chapter 2 Season 1
+            // No Boogie Bombs in Chapter 2 Season 1 (11.x); available again from Chapter 2 Season 2 onward and in 14.40-14.60 when the allowlist permits.
+            bool Dance=B.ThrowableRoll==1 || B.ThrowableRoll==3 || (VersionInfo.FortniteVersion>=11 && VersionInfo.FortniteVersion<12) || Add(L"/Game/Athena/Items/Consumables/DanceGrenade/Athena_DanceGrenade.Athena_DanceGrenade",2);
             B.ThrowablesSupplied=Frag && Dance;
         }
         if(VersionInfo.FortniteVersion>=4.5 && B.HasGun && !B.StinkSupplied){

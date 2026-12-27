@@ -1,4 +1,4 @@
-// Unit tests for the Chapter 2 Season 4 (14.40) loot pool allowlist
+// Unit tests for the Chapter 2 Season 4 (14.40-14.60) loot pool allowlist
 // (Erbium/FortniteGame/Public/Syndicate1440LootPool.h).
 // Build and run from an x64 MSVC prompt:
 //   cl /EHsc /std:c++17 loot-pool-1440-test.cpp /Feloot-pool-1440-test.exe && loot-pool-1440-test.exe
@@ -9,11 +9,12 @@ static int Failures = 0;
 #define CHECK(c, msg) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, msg); ++Failures; } } while (0)
 
 int main() {
-    // Patch guard: only 14.40.x.
+    // Patch guard: all Chapter 2 Season 4 builds (14.40 through 14.60), but no other season.
     CHECK(SyndicateIs1440Patch(14.40f), "14.40 is in patch window");
+    CHECK(SyndicateIs1440Patch(14.50f), "14.50 is in patch window");
+    CHECK(SyndicateIs1440Patch(14.60f), "14.60 is in patch window");
     CHECK(!SyndicateIs1440Patch(14.30f), "14.30 not in patch window");
-    CHECK(!SyndicateIs1440Patch(14.50f), "14.50 not in patch window");
-    CHECK(!SyndicateIs1440Patch(14.60f), "14.60 not in patch window");
+    CHECK(!SyndicateIs1440Patch(15.00f), "15.00 not in patch window");
 
     // Full standard 14.40 pool from the wiki Loot Pool page.
     const char* Allowed[] = {
@@ -109,6 +110,15 @@ int main() {
         CHECK(!Syndicate1440LootPoolItem(Name), Name);
         CHECK(!Syndicate1440LootAllowed(Name), Name);
     }
+
+    // Vaulted/old items are also blocked from special POI/event tables; event-only 14.40 items are not.
+    for (const char* Name : { "WID_Assault_Surgical_Athena_R_Ore_T03", "WID_Shotgun_SlugFire_Athena_SR_Ore_T03",
+                               "WID_Launcher_Rocket_Athena_R_Ore_T03", "TID_Floor_Player_Launch_Pad_Athena",
+                               "TID_Floor_Player_Jump_Pad_Athena", "TID_Floor_Spikes_Athena_R_T03",
+                               "TID_Floor_Player_Campfire_Athena", "Athena_PurpleStuff" })
+        CHECK(Syndicate1440VaultedItem(Name), Name);
+    CHECK(!Syndicate1440VaultedItem("WID_Special_FiendHunter_Athena_VR_Ore_T03"), "event Fiend Hunter stays allowed from event tables");
+    CHECK(!Syndicate1440VaultedItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "normal 14.40 shotgun is not vaulted");
 
     // Non-item loot table entries (ammo, resources) are untouched by the item allowlist.
     CHECK(Syndicate1440LootAllowed("AthenaAmmoDataBulletsLight"), "light ammo untouched");
