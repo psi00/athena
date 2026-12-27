@@ -34,6 +34,7 @@ int main() {
         "WID_Shotgun_Standard_Athena_Common",
         "WID_Shotgun_Standard_Athena_UC_Ore_T03",
         "WID_Shotgun_Standard_Athena_R_Ore_T03",
+        "WID_Shotgun_Standard_Athena_VR_Ore_T03",
         "WID_Shotgun_Standard_Athena_SR_Ore_T03",
         "WID_Shotgun_Combat_Athena_R_Ore_T03",
         "WID_Shotgun_Combat_Athena_VR_Ore_T03",
@@ -99,6 +100,13 @@ int main() {
         "TID_ContextTrap_Athena",
         // Real Chapter 1 / vaulted weapons that must not leak into 14.40.
         "WID_Shotgun_SemiAuto_Athena_R_Ore_T03",
+        // Uncurated rarity variants of allowed families must fail closed.
+        "WID_Pistol_SemiAuto_Athena_VR_Ore_T03",
+        "WID_Pistol_SemiAuto_Athena_SR_Ore_T03",
+        "WID_Assault_LMGSAW_Athena_SR_Ore_T03",
+        "WID_Shotgun_Combat_Athena_C_Ore_T03",
+        "WID_Pistol_AutoHeavySuppressed_Athena_C_Ore_T02",
+        "WID_Assault_SemiAuto_Athena_C_Ore_T03",
         "WID_Sniper_NoScope_Athena_R_Ore_T03",
         "WID_Sniper_Standard_Scope_Athena_VR_Ore_T03",
         "WID_Pistol_HandCannon_Athena_VR_Ore_T03",
@@ -160,6 +168,9 @@ int main() {
     CHECK(!Syndicate1440VaultedItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "normal 14.40 shotgun is not vaulted");
     CHECK(Syndicate1440LootRowAllowed("WID_Shotgun_Combat_Athena_R_Ore_T03", true), "standard row keeps pool item");
     CHECK(!Syndicate1440LootRowAllowed("WID_Pistol_AutoHeavy_Athena_R_Ore_T03", true), "standard row drops old item");
+    CHECK(!Syndicate1440LootRowAllowed("WID_Pistol_SemiAuto_Athena_SR_Ore_T03", true), "standard row drops uncurated rarity");
+    CHECK(!Syndicate1440BotLootItem("WID_Pistol_SemiAuto_Athena_SR_Ore_T03"), "uncurated rarity stays out of bot pool");
+    CHECK(!Syndicate1440BotLootItem("WID_Shotgun_Combat_Athena_C_Ore_T03"), "uncurated combat rarity stays out of bot pool");
     CHECK(!Syndicate1440SpecialGroupAllowed("WID_Shotgun_Charge_Athena_R_Ore_T03"), "special filter directly rejects vaulted item");
     CHECK(!Syndicate1440LootRowAllowed("WID_Shotgun_Charge_Athena_R_Ore_T03", false), "special row drops vaulted item");
     CHECK(Syndicate1440LootRowAllowed("WID_HighTower_Tomato_Repulsors", false), "special row keeps event item");

@@ -16,54 +16,62 @@ inline bool SyndicateIs1440Patch(float Version)
     return Version >= 14.40f && Version < 15.00f;
 }
 
+// Exact item IDs (including rarity), not prefixes: uncurated rarity variants of the same
+// weapon family must not leak into standard rolls or bot pools, even if a vaulted/weight-0 row exists.
 inline bool Syndicate1440LootPoolItem(std::string_view Name)
 {
-    static constexpr std::string_view Prefixes[] = {
-        // Assault weapons
-        "WID_Assault_Auto_Athena_",              // Assault Rifle
-        "WID_Assault_AutoHigh_Athena_",          // Assault Rifle (high tier)
-        "WID_Assault_SemiAuto_Athena_",          // Burst Assault Rifle
-        "WID_Assault_LMGSAW_Athena_",            // Light Machine Gun (unvaulted v14.00, Doom's Domain)
-        // Shotguns
-        "WID_Shotgun_Standard_Athena_",          // Pump Shotgun
-        "WID_Shotgun_Combat_Athena_",            // Combat Shotgun
-        // SMGs and pistols
-        "WID_Pistol_Scavenger_Athena_",          // Tactical Submachine Gun
-        "WID_Pistol_AutoHeavySuppressed_Athena_",// Suppressed Submachine Gun
-        "WID_Pistol_SemiAuto_Athena_",           // Pistol (Common - Rare)
-        "WID_Pistol_SixShooter_Athena_",         // Revolver
-        // Snipers
-        "WID_Sniper_BoltAction_Scope_Athena_",   // Bolt-Action Sniper Rifle
+    static constexpr std::string_view Allowed[] = {
+        // Assault Rifle (Common - Legendary), Assault Rifle high tier (Epic - Legendary)
+        "WID_Assault_Auto_Athena_C_Ore_T03", "WID_Assault_Auto_Athena_UC_Ore_T03",
+        "WID_Assault_Auto_Athena_R_Ore_T03", "WID_Assault_Auto_Athena_VR_Ore_T03",
+        "WID_Assault_Auto_Athena_SR_Ore_T03", "WID_Assault_AutoHigh_Athena_VR_Ore_T03",
+        "WID_Assault_AutoHigh_Athena_SR_Ore_T03",
+        // Burst Assault Rifle (Uncommon - Legendary)
+        "WID_Assault_SemiAuto_Athena_UC_Ore_T03", "WID_Assault_SemiAuto_Athena_R_Ore_T03",
+        "WID_Assault_SemiAuto_Athena_VR_Ore_T03", "WID_Assault_SemiAuto_Athena_SR_Ore_T03",
+        // Light Machine Gun (Rare - Epic)
+        "WID_Assault_LMGSAW_Athena_R_Ore_T03", "WID_Assault_LMGSAW_Athena_VR_Ore_T03",
+        // Pump Shotgun (Common - Legendary), Combat Shotgun (Rare - Legendary)
+        "WID_Shotgun_Standard_Athena_Common", "WID_Shotgun_Standard_Athena_UC_Ore_T03",
+        "WID_Shotgun_Standard_Athena_R_Ore_T03", "WID_Shotgun_Standard_Athena_VR_Ore_T03",
+        "WID_Shotgun_Standard_Athena_SR_Ore_T03", "WID_Shotgun_Combat_Athena_R_Ore_T03",
+        "WID_Shotgun_Combat_Athena_VR_Ore_T03", "WID_Shotgun_Combat_Athena_SR_Ore_T03",
+        // Tactical Submachine Gun (Common - Legendary), Suppressed Submachine Gun (Uncommon - Legendary)
+        "WID_Pistol_Scavenger_Athena_C_Ore_T03", "WID_Pistol_Scavenger_Athena_UC_Ore_T03",
+        "WID_Pistol_Scavenger_Athena_R_Ore_T03", "WID_Pistol_Scavenger_Athena_VR_Ore_T03",
+        "WID_Pistol_Scavenger_Athena_SR_Ore_T03", "WID_Pistol_AutoHeavySuppressed_Athena_UC_Ore_T03",
+        "WID_Pistol_AutoHeavySuppressed_Athena_R_Ore_T03", "WID_Pistol_AutoHeavySuppressed_Athena_VR_Ore_T03",
+        "WID_Pistol_AutoHeavySuppressed_Athena_SR_Ore_T03",
+        // Pistol (Common - Rare), Revolver (Epic - Legendary)
+        "WID_Pistol_SemiAuto_Athena_C_Ore_T03", "WID_Pistol_SemiAuto_Athena_UC_Ore_T03",
+        "WID_Pistol_SemiAuto_Athena_R_Ore_T03", "WID_Pistol_SixShooter_Athena_VR_Ore_T03",
+        "WID_Pistol_SixShooter_Athena_SR_Ore_T03",
+        // Bolt-Action Sniper Rifle (Rare - Legendary)
+        "WID_Sniper_BoltAction_Scope_Athena_R_Ore_T03", "WID_Sniper_BoltAction_Scope_Athena_VR_Ore_T03",
+        "WID_Sniper_BoltAction_Scope_Athena_SR_Ore_T03",
         // Utility and healing items
-        "WID_Athena_FloppingRabbit",             // Fishing Rod and Pro Fishing Rod
-        "WID_Athena_AppleSun",                   // Crash Pad
-        "WID_Athena_HappyGhost",                 // Harpoon Gun
-        "AGID_Lotus_Mustache",                   // Bandage Bazooka
-        "Athena_Grenade",
-        "Athena_Bandage",
-        "Athena_Medkit",
-        "Athena_Shields",
-        "Athena_ShieldSmall",
-        "Athena_DanceGrenade",                   // Boogie Bomb
-        "Athena_ShockGrenade",                   // Shockwave Grenade
-        "Athena_TowerGrenade",                   // Port-A-Fort
-        "Athena_ChillBronco",                    // Chug Splash
+        "WID_Athena_FloppingRabbit", "WID_Athena_FloppingRabbit_HighTier",
+        "WID_Athena_AppleSun", "WID_Athena_HappyGhost", "AGID_Lotus_Mustache",
+        "Athena_Grenade", "Athena_Bandage", "Athena_Medkit", "Athena_Shields",
+        "Athena_ShieldSmall", "Athena_DanceGrenade", "Athena_ShockGrenade",
+        "Athena_TowerGrenade", "Athena_ChillBronco",
         // Traps
-        "TID_Context_BouncePad_Athena",          // Bouncer
-        "TID_Context_FrostedTips_Athena",        // Fire Trap
-        "TID_Floor_FrostedTips_Athena",          // Fire Trap (floor weapon def)
+        "TID_Context_BouncePad_Athena", "TID_Context_FrostedTips_Athena",
+        "TID_Floor_FrostedTips_Athena",
     };
     // Event/boss-only items (WID_HighTower_* mythics, AGID_Athena_Keycard_*, Fortnitemares
     // WID_Special_FiendHunter_*, WID_Figment_Launcher_Pumpkin_*) are deliberately not in this
     // standard-pool list: special POI/event groups allow them via Syndicate1440EventItem().
-    for (auto Prefix : Prefixes)
-        if (Name.rfind(Prefix, 0) == 0)
+    for (auto Exact : Allowed)
+        if (Name == Exact)
             return true;
     return false;
 }
 
 // Loot tables also hold ammo, resources and other non-item entries. Only the item families above
 // are restricted; world items such as AthenaAmmoData*, WoodItemData, etc. stay untouched.
+// Assumption: any item-definition prefix not listed here is treated as a non-item row and passes
+// through; add new item families here if a future build introduces them into loot tables.
 inline bool Syndicate1440LootType(std::string_view Name)
 {
     return Name.rfind("WID_", 0) == 0 || Name.rfind("TID_", 0) == 0
@@ -137,7 +145,7 @@ inline bool Syndicate1440VaultedItem(std::string_view Name)
         || Name.find("Spike") != std::string_view::npos
         || Name.find("Campfire") != std::string_view::npos
         || Name.find("ContextTrap") != std::string_view::npos
-        || Name.rfind("Athena_PurpleStuff", 0) == 0         // Chug Jug (not in the C2S4 pool)
+        || Name.rfind("Athena_PurpleStuff", 0) == 0         // Slurp Juice (not in the C2S4 pool)
         || Name.rfind("Athena_Rift_Item", 0) == 0           // Rift-To-Go (Chapter 1)
         || Name.rfind("Athena_KnockGrenade", 0) == 0        // Impulse Grenade (Chapter 1)
         || Name.rfind("Athena_GasGrenade", 0) == 0;         // Stink Bomb (Chapter 1)

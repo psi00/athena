@@ -276,7 +276,10 @@ bool SyndicateInChapter2LootPool(const UObject* Item)
     if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
     {
         SyndicateBuildChapter2Pool();
-        return Syndicate1440BotLootItem(Name);
+        if (!Syndicate1440BotLootItem(Name)) return false;
+        // Bots only take exact curated items that are in a positive-weight loot table row, not
+        // every matching definition/rarity present in LootPackageMap.
+        return SyndicateChapter2Pool.empty() || SyndicateChapter2Pool.count(Item) > 0;
     }
     SyndicateBuildChapter2Pool();
     return SyndicateChapter2Pool.empty() || SyndicateChapter2Pool.count(Item) > 0;
