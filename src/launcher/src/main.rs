@@ -1351,13 +1351,13 @@ fn resolve_dlls_dir(cfg: &Config) -> Option<PathBuf> {
         }
     }
     if let Some((p, _)) = best {
-        return Some(clean_path(fs::canonicalize(&p).unwrap_or(p)));
+        return Some(fs::canonicalize(&p).unwrap_or(p));
     }
     // Preserve the old fallback so the launch error names the missing module.
     candidates
         .into_iter()
         .find(|p| p.is_dir())
-        .map(|p| clean_path(fs::canonicalize(&p).unwrap_or(p)))
+        .map(|p| fs::canonicalize(&p).unwrap_or(p))
 }
 
 fn read_log_text(path: &Path) -> String {
