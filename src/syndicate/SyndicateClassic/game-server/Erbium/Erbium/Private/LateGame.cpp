@@ -3,6 +3,7 @@
 #include "../../FortniteGame/Public/FortInventory.h"
 #include "../Public/Utils.h"
 #include "../Public/SyndicateSeasonAssets.h"
+#include "../../FortniteGame/Public/Syndicate1440LootPool.h"
 
 // Late-game items are given at the bus jump, before most of them have been loaded by loot: FindObject alone
 // returned null for them, and an item missing from the build (1.7.2 has no grey pump, no tactical SMG, ...) put a
@@ -19,6 +20,9 @@ static const UFortItemDefinition* LateGameLoad(const wchar_t* Path)
         Item = FindObject<UFortItemDefinition>(Path);
         if (!Item)
             Item = (const UFortItemDefinition*)SDK::StaticLoadObject(Path, UFortItemDefinition::StaticClass());
+        // 14.40: late-game bots only get items from the season's real loot pool (no old traps, Chug Jug, etc.).
+        if (Item && SyndicateIs1440Patch(VersionInfo.FortniteVersion) && !Syndicate1440LootAllowed(Item->Name.ToString().c_str()))
+            Item = nullptr;
     }
     Cache.emplace(Path, Item);
     return Item;
@@ -159,8 +163,8 @@ FLateGameItem LateGame::GetShotgun()
         }
         else
         {
-            Shotguns.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_SR_Ore_T03.WID_Shotgun_Standard_Athena_SR_Ore_T03")));
-            Shotguns.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_VR_Ore_T03.WID_Shotgun_Standard_Athena_VR_Ore_T03")));
+            Shotguns.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_SR_Ore_T03.WID_Shotgun_Standard_Athena_SR_Ore_T03")));
+            Shotguns.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Shotgun_Standard_Athena_VR_Ore_T03.WID_Shotgun_Standard_Athena_VR_Ore_T03")));
         }
     }
 
@@ -209,8 +213,8 @@ FLateGameItem LateGame::GetAssaultRifle()
                 AssaultRifles.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/ChronoWeaponGameplay/Items/PanRifle/WID_Assault_Chrono_Pan_Rifle_Athena_VR.WID_Assault_Chrono_Pan_Rifle_Athena_VR")));
             }
 
-            AssaultRifles.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_SR_Ore_T03.WID_Assault_AutoHigh_Athena_SR_Ore_T03")));
-            AssaultRifles.push_back(FLateGameItem(1, FindObject<UFortItemDefinition>(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_VR_Ore_T03.WID_Assault_AutoHigh_Athena_VR_Ore_T03")));
+            AssaultRifles.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_SR_Ore_T03.WID_Assault_AutoHigh_Athena_SR_Ore_T03")));
+            AssaultRifles.push_back(FLateGameItem(1, LateGameLoad(L"/Game/Athena/Items/Weapons/WID_Assault_AutoHigh_Athena_VR_Ore_T03.WID_Assault_AutoHigh_Athena_VR_Ore_T03")));
         }
         else if (VersionInfo.FortniteVersion >= 19.00 && VersionInfo.FortniteVersion <= 22.40)
         {
@@ -469,14 +473,20 @@ FLateGameItem LateGame::GetTrap()
 {
     if (rand() % 2 == 0)
         return FLateGameItem(0, nullptr);
-    auto Damage = LateGameLoad(LG_TRAP(L"TID_Floor_Spikes_Athena_R_T03"));
+    std::vector<const UFortItemDefinition*> Damage;
+    if (auto Item = LateGameLoad(LG_TRAP(L"TID_Floor_Spikes_Athena_R_T03")))
+        Damage.push_back(Item);
+    if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+        for (auto Path : { LG_TRAP(L"TID_Context_FrostedTips_Athena"), LG_TRAP(L"TID_Floor_FrostedTips_Athena") })
+            if (auto Item = LateGameLoad(Path))
+                Damage.push_back(Item);
     std::vector<const UFortItemDefinition*> Movement;
     for (auto Path : { LG_TRAP(L"TID_Floor_Player_Launch_Pad_Athena"), LG_TRAP(L"TID_Floor_Player_Jump_Pad_Athena"), LG_TRAP(L"TID_Context_BouncePad_Athena") })
         if (auto Item = LateGameLoad(Path))
             Movement.push_back(Item);
     const bool WantDamage = rand() % 2 == 0;
-    if ((WantDamage || Movement.empty()) && Damage)
-        return FLateGameItem(1, Damage);
+    if ((WantDamage || Movement.empty()) && !Damage.empty())
+        return FLateGameItem(1, Damage[rand() % Damage.size()]);
     if (!Movement.empty())
         return FLateGameItem(1, Movement[rand() % Movement.size()]);
     return FLateGameItem(0, nullptr);

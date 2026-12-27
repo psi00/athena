@@ -11,6 +11,7 @@
 #include "../Public/FortGameMode.h"
 #include "../../Erbium/Public/Configuration.h"
 #include "../Public/FortKismetLibrary.h"
+#include "../Public/Syndicate1440LootPool.h"
 
 struct FFortLootLevelData
 {
@@ -205,6 +206,7 @@ static void SyndicateBuildChapter2Pool()
     static ULONGLONG NextWalk = 0; static int Stable = 0;
     if (VersionInfo.FortniteVersion < 11 || LootPackageMap.empty() || TierDataMap.empty() || Stable >= 3 || GetTickCount64() < NextWalk) return;
     NextWalk = GetTickCount64() + 10000;
+    const bool Is1440 = SyndicateIs1440Patch(VersionInfo.FortniteVersion);
     const size_t Before = SyndicateChapter2Pool.size();
     std::unordered_set<int64> Visited; std::string Groups;
     std::function<void(FName)> Visit = [&](FName Package) {
@@ -214,7 +216,11 @@ static void SyndicateBuildChapter2Pool()
         {
             if (!Row || Row->Weight <= 0) continue;
             if (Row->LootPackageCall.Num() > 1) { Visit(UKismetStringLibrary::Conv_StringToName(Row->LootPackageCall)); continue; }
-            if (auto Item = Row->ItemDefinition.Get()) SyndicateChapter2Pool.insert(Item);
+            if (auto Item = Row->ItemDefinition.Get())
+            {
+                if (Is1440 && !Syndicate1440SpecialGroupAllowed(Item->Name.ToString().c_str())) continue;
+                SyndicateChapter2Pool.insert(Item);
+            }
         }
     };
     auto Used = [](const std::string& G) {
@@ -227,7 +233,7 @@ static void SyndicateBuildChapter2Pool()
             {
                 if (!Tier || Tier->Weight <= 0 || Tier->NumLootPackageDrops <= 0) continue;
                 auto Group = std::string(Tier->TierGroup.ToString().c_str());
-                if (Pass == 0 ? !Used(Group) : Group.rfind("Loot_Athena", 0) != 0) continue;
+                if (Pass == 0 ? (!Is1440 && !Used(Group)) : Group.rfind("Loot_Athena", 0) != 0) continue;
                 if (Groups.find(Group + " ") == std::string::npos) Groups += Group + " ";
                 Visit(Tier->LootPackage);
             }
@@ -262,8 +268,19 @@ bool SyndicateVaultedThisSeason(const UObject* Item)
 bool SyndicateInChapter2LootPool(const UObject* Item)
 {
     if (VersionInfo.FortniteVersion < 11 || !Item) return true;
+    const std::string Name = Item->Name.ToString().c_str();
     // With the classic switch on, the Chapter 1 AR and pump are part of the season (they replace the Chapter 2 ones).
-    if (SyndicateClassicArPumpOn() && SyndicateIsClassicArPump(std::string(Item->Name.ToString().c_str()))) return true;
+    if (SyndicateClassicArPumpOn() && SyndicateIsClassicArPump(Name)) return true;
+    // C2S4 (14.40-14.60) uses the curated season pool (the build's tables still carry vaulted items such as the Scoped AR).
+    // Keep the diagnostic walk running so loot-pool-chapter2.txt reflects the filtered pool on live runs.
+    if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+    {
+        SyndicateBuildChapter2Pool();
+        if (!Syndicate1440BotLootItem(Name)) return false;
+        // Bots only take exact curated items that are in a positive-weight loot table row, not
+        // every matching definition/rarity present in LootPackageMap.
+        return SyndicateChapter2Pool.empty() || SyndicateChapter2Pool.count(Item) > 0;
+    }
     SyndicateBuildChapter2Pool();
     return SyndicateChapter2Pool.empty() || SyndicateChapter2Pool.count(Item) > 0;
 }
@@ -386,6 +403,21 @@ static UObject* SyndicateParadoxStwWeapon(UObject* Original)
 void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SDK::FName Package, int i, FName TierGroup, int WorldLevel, ABuildingContainer* Container)
 {
 	TArray<FFortLootPackageData*> LPGroups{};
+	const std::string TierGroupName = TierGroup.ToString().c_str();
+	const bool Is1440 = SyndicateIs1440Patch(VersionInfo.FortniteVersion);
+	const bool Standard1440 = Is1440 && Syndicate1440StandardLootGroup(TierGroupName);
+
+	if (Is1440)
+	{
+		static std::unordered_set<std::string> Seen1440Groups;
+		if (Seen1440Groups.insert(TierGroupName).second)
+		{
+			printf("[SyndicateLoot] 14.40 tier group=%s standard=%d\n", TierGroupName.c_str(), int(Standard1440));
+			if (!Standard1440 && !Syndicate1440KnownSpecialLootGroup(TierGroupName)
+				&& TierGroupName.rfind("Loot_Athena", 0) == 0 && TierGroupName.find("Ammo") == std::string::npos)
+				printf("[SyndicateLoot] 14.40 WARNING unclassified Loot_Athena tier group=%s\n", TierGroupName.c_str());
+		}
+	}
 
 	for (auto const& Val : LootPackageMap[SyndicateLootKey(Package)])
 	{
@@ -412,11 +444,45 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
         }
         // Season X: vaulted weapons (Heavy Shotgun) never roll.
         if (SyndicateVaultedThisSeason(Val->ItemDefinition.Get()) || (VersionInfo.FortniteVersion >= 10 && VersionInfo.FortniteVersion < 11 && Val->LootPackageCall.ToString().find("SlugFire") != std::string::npos)) continue;
+        // 14.40-14.60 (C2S4): vaulted/old items never roll anywhere; standard chest/floor/supply/llama
+        // groups are additionally restricted to the curated season pool.
+        if (Is1440)
+        {
+            auto Def = Val->ItemDefinition.Get();
+            if (!Def)
+            {
+                // Unresolved soft item rows in standard groups would consume a weighted pick and drop
+                // nothing; skip them so 14.40 rolls keep their effective drop counts. Package calls
+                // recurse and are filtered at their leaf item rows; special tables may use null rows
+                // as deliberate "nothing" weights, so leave them alone.
+                if (Standard1440 && Val->LootPackageCall.Num() <= 1) continue;
+            }
+            else
+            {
+                const std::string Name = Def->Name.ToString().c_str();
+                if (!Syndicate1440LootRowAllowed(Name, Standard1440))
+                {
+                    if (!Standard1440)
+                    {
+                        static std::unordered_set<std::string> LoggedSpecialFiltered;
+                        if (LoggedSpecialFiltered.insert(TierGroupName + "|" + Name).second)
+                            printf("[SyndicateLoot] 14.40 special tier group=%s filtered out=%s\n", TierGroupName.c_str(), Name.c_str());
+                    }
+                    continue;
+                }
+            }
+        }
 		LPGroups.Add(Val);
 	}
 
 	if (LPGroups.Num() == 0)
+	{
+		// 14.40 standard groups: if this category filtered down to nothing, retry across the other
+		// categories in the same package instead of losing the drop slot.
+		if (i != -1 && Standard1440)
+			return SetupLDSForPackage(LootDrops, Package, -1, TierGroup, WorldLevel, Container);
 		return;
+	}
 
 	auto LootPackage = PickWeighted(LPGroups, [](float Total)
 		{ return ((float)rand() / 32767.f) * Total; });

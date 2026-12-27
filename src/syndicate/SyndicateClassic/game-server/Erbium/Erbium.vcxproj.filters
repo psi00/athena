@@ -135,6 +135,9 @@
     <ClInclude Include="FortniteGame\Public\FortLootPackage.h">
       <Filter>FortniteGame\Public</Filter>
     </ClInclude>
+    <ClInclude Include="FortniteGame\Public\Syndicate1440LootPool.h">
+      <Filter>FortniteGame\Public</Filter>
+    </ClInclude>
     <ClInclude Include="FortniteGame\Public\BuildingContainer.h">
       <Filter>FortniteGame\Public</Filter>
     </ClInclude>
