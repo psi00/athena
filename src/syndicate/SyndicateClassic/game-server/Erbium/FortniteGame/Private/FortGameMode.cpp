@@ -25,6 +25,7 @@ bool SyndicateListening = false; // also set by the map-load Listen hook (Misc.c
 #include <unordered_map>
 #include <thread>
 #include "../../Erbium/Public/Misc.h"
+#include "../../Erbium/Public/SyndicateSeasonAssets.h"
 #include "../../Erbium/Public/Events.h"
 #include "../Public/BattleRoyaleGamePhaseLogic.h"
 #include "../Public/FortAthenaCreativePortal.h"
@@ -96,6 +97,8 @@ struct SyndicateHenchmanRecord
     TWeakObjectPtr<AFortPlayerPawnAthena> ForcedTarget;
     ULONGLONG ForcedTargetUntil = 0;
     std::string BossKey;
+    // Item names this boss drops instead of its startup inventory; each entry lists fallbacks.
+    std::vector<std::vector<std::string>> BossLoot;
 };
 static UFortItemDefinition* SyndicateLastHenchmanWeapon = nullptr;
 static int SyndicateNativeSpawnerCount = 0;
@@ -2605,8 +2608,53 @@ static int SyndicateAdoptNativeBots()
     return Adopted;
 }
 
+// Object path of an item definition in this build, looked up by asset name. Empty when the build lacks it.
+static std::wstring SyndicateItemPath(const std::string& Name)
+{
+    static std::unordered_map<std::string, std::wstring> Paths;
+    if (Paths.empty())
+        for (auto& [Path, Asset] : SyndicateRegistryAssets(L"FortItemDefinition"))
+            Paths.emplace(std::string(Asset.begin(), Asset.end()), Path);
+    auto It = Paths.find(Name);
+    return It == Paths.end() ? std::wstring() : It->second;
+}
+
+// First item of the list that exists in this build. Loaded on demand and never cached: nothing
+// else references these definitions, so a stored pointer could be garbage collected.
+static UFortItemDefinition* SyndicateLoadFirstItem(const std::vector<std::string>& Names)
+{
+    for (auto& Name : Names)
+    {
+        if (auto Loaded = TUObjectArray::FindObject<UFortItemDefinition>(Name.c_str()))
+            return const_cast<UFortItemDefinition*>((const UFortItemDefinition*)Loaded);
+        auto Path = SyndicateItemPath(Name);
+        if (Path.empty()) continue;
+        if (auto Def = StaticLoadObject(Path.c_str(), UFortItemDefinition::StaticClass()))
+            return (UFortItemDefinition*)Def;
+    }
+    return nullptr;
+}
+
 static void SyndicateDropHenchmanLoot(SyndicateHenchmanRecord& B, const FVector& Loc)
 {
+    if (!B.BossLoot.empty())
+    {
+        for (auto& Names : B.BossLoot)
+        {
+            auto Def = SyndicateLoadFirstItem(Names);
+            if (Def)
+            {
+                int Ammo = 0;
+                if (Def->IsA(UFortWeaponItemDefinition::StaticClass()))
+                    if (auto Stats = AFortInventory::GetStats((UFortWeaponItemDefinition*)Def))
+                        Ammo = Stats->ClipSize;
+                AFortInventory::SpawnPickup(Loc, Def, 1, Ammo);
+            }
+            printf("[Syndicate][AITest] boss loot %s: %s %s\n", B.BossKey.c_str(),
+                Def ? "dropped" : "missing", Def ? Def->Name.ToString().c_str() : Names[0].c_str());
+        }
+        return;
+    }
     if (!B.InventoryDrops.empty())
     {
         for (auto& Drop : B.InventoryDrops)
@@ -2715,14 +2763,19 @@ static void SyndicateSpawnGasketBosses()
     const ULONGLONG Now = GetTickCount64();
     if (Now < NextAttempt) return;
     NextAttempt = Now + 1000;
-    struct FGasketBossSpawn { const wchar_t* Outfit; const wchar_t* Name; const char* BossKey; const char* Token; FVector Anchor; };
+    struct FGasketBossSpawn { const wchar_t* Outfit; const wchar_t* Name; const char* BossKey; const char* Token; FVector Anchor; std::vector<std::vector<std::string>> Loot; };
     static const FGasketBossSpawn Table[] = {
         { L"/Game/Athena/Items/Cosmetics/Characters/CID_843_Athena_Commando_M_HightowerTomato_Casual.CID_843_Athena_Commando_M_HightowerTomato_Casual",
-          L"Iron Man", "IronMan", "tomato", FVector(27136.0, 45056.0, 3072.0) },
+          L"Iron Man", "IronMan", "tomato", FVector(27136.0, 45056.0, 3072.0),
+          { { "WID_HighTower_Tomato_Repulsors", "WID_HighTower_Tomato_Repulsor_CoreBR" },
+            { "WID_HighTower_Tomato_RepulsorCannon_CoreBR" }, { "AGID_Athena_Keycard_Tomato" } } },
         { L"/Game/Athena/Items/Cosmetics/Characters/CID_846_Athena_Commando_M_HightowerDate.CID_846_Athena_Commando_M_HightowerDate",
-          L"Doctor Doom", "DoctorDoom", "date", FVector(65536.0, -15872.0, -3072.0) },
+          L"Doctor Doom", "DoctorDoom", "date", FVector(65536.0, -15872.0, -3072.0),
+          { { "WID_HighTower_Date_ChainLightning_CoreBR" }, { "WID_HighTower_Date_BallLightning_CoreBR" },
+            { "AGID_Athena_Keycard_Date" } } },
         { L"/Game/Athena/Items/Cosmetics/Characters/CID_841_Athena_Commando_M_HightowerWasabi.CID_841_Athena_Commando_M_HightowerWasabi",
-          L"Wolverine", "Wolverine", "wasabi", FVector(-27648.0, -35840.0, -2688.0) },
+          L"Wolverine", "Wolverine", "wasabi", FVector(-27648.0, -35840.0, -2688.0),
+          { { "WID_HighTower_Wasabi_Claws_CoreBR" } } },
     };
     auto GameMode = (AFortGameMode*)World->AuthorityGameMode;
     auto GameState = (AActor*)World->GameState;
@@ -2730,7 +2783,7 @@ static void SyndicateSpawnGasketBosses()
     if (!BotManager) return;
     auto BDClass = FindClass("FortAthenaAIBotCustomizationData");
     // NOTE: these bosses reuse BotData_MANG_POI_Agency_2 for the boss pawn/controller and
-    // behaviour tree, so they inherit Midas's startup inventory/weapon and do not drop S4 mythics.
+    // behaviour tree, so they fight with Midas's startup weapon. Their drops come from Loot below.
     UObject* Base = nullptr;
     if (BDClass)
     {
@@ -2808,7 +2861,7 @@ static void SyndicateSpawnGasketBosses()
             Done[I] = true;
             auto Loop = SyndicateCreatePatrolLoop(Loc, 900.0);
             for (auto& R : SyndicateHenchmen)
-                if (R.Pawn == Spawned) { R.PatrolPath = Loop; break; }
+                if (R.Pawn == Spawned) { R.PatrolPath = Loop; R.BossLoot = Table[I].Loot; break; }
             printf("[Syndicate][AITest] gasket boss spawned %ls at %.0f,%.0f,%.0f pawn=%s\n",
                 Table[I].Name, Loc.X, Loc.Y, Loc.Z, Spawned->Name.ToString().c_str());
         }
