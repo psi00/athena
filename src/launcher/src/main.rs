@@ -1271,6 +1271,20 @@ fn exe_dir() -> PathBuf {
         .unwrap_or_default()
 }
 
+fn strip_verbatim_prefix(s: &str) -> String {
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+fn clean_path(p: PathBuf) -> PathBuf {
+    PathBuf::from(strip_verbatim_prefix(&p.to_string_lossy()))
+}
+
 fn dlls_dir_rank(dir: &Path) -> Option<usize> {
     if !dir.is_dir() { return None; }
     for req in ["Erbium.dll", "cobalt.dll", "SyndicateClient.dll", "SyndicatePadAssist.dll"] {
@@ -3031,6 +3045,16 @@ const APPLY_BUNDLE_PS1: &str = r#"param(
   [Parameter(Mandatory=$true)][string]$LauncherPid
 )
 $ErrorActionPreference = 'Stop'
+function Clean-PathArg([string]$p) {
+  if ($p.StartsWith('\\?\UNC\')) { return '\\' + $p.Substring(8) }
+  if ($p.StartsWith('\\?\')) { return $p.Substring(4) }
+  return $p
+}
+$ExtractDir = Clean-PathArg $ExtractDir
+$RuntimeDir = Clean-PathArg $RuntimeDir
+$DllsDir = Clean-PathArg $DllsDir
+$ExePath = Clean-PathArg $ExePath
+$ZipPath = Clean-PathArg $ZipPath
 $self = $PSCommandPath
 $work = Split-Path -Parent $self
 $log = Join-Path $work ("apply-{0}.log" -f $LauncherPid)
@@ -3116,6 +3140,15 @@ try {
     Start-Sleep -Milliseconds 250
   }
   Start-Sleep -Milliseconds 1500
+  $lockPath = Join-Path $work 'apply.lock'
+  try {
+    $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+  } catch {
+    Write-Log 'another update is already applying; skipping'
+    Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+    exit 0
+  }
   if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
   New-Item -ItemType Directory -Path $backup -Force | Out-Null
   foreach ($required in @('Athena.exe','runtime','dlls')) {
@@ -3154,6 +3187,8 @@ try {
   Copy-Item -LiteralPath (Join-Path $ExtractDir 'Athena.exe') -Destination $ExePath -Force
   Write-Log 'installed'
   Start-Launcher
+  if ($lockStream) { try { $lockStream.Dispose() } catch {} }
+  Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
@@ -3183,6 +3218,8 @@ try {
     $rollbackOk = $false
     Write-Log ("rollback failed: " + $_.Exception.Message)
   }
+  if ($lockStream) { try { $lockStream.Dispose() } catch {} }
+  Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
   if ($rollbackOk) {
     try { Start-Launcher } catch { Write-Log ("relaunch failed: " + $_.Exception.Message) }
   }
@@ -3197,6 +3234,13 @@ const APPLY_EXE_PS1: &str = r#"param(
   [Parameter(Mandatory=$true)][string]$LauncherPid
 )
 $ErrorActionPreference = 'Stop'
+function Clean-PathArg([string]$p) {
+  if ($p.StartsWith('\\?\UNC\')) { return '\\' + $p.Substring(8) }
+  if ($p.StartsWith('\\?\')) { return $p.Substring(4) }
+  return $p
+}
+$Staged = Clean-PathArg $Staged
+$ExePath = Clean-PathArg $ExePath
 $self = $PSCommandPath
 $work = Split-Path -Parent $self
 $backup = Join-Path $work ("backup-exe-{0}.bin" -f $LauncherPid)
@@ -3207,16 +3251,28 @@ try {
     Start-Sleep -Milliseconds 250
   }
   Start-Sleep -Milliseconds 1200
+  $lockPath = Join-Path $work 'apply.lock'
+  try {
+    $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+  } catch {
+    Remove-Item -LiteralPath $Staged -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+    exit 0
+  }
   if (Test-Path -LiteralPath $ExePath) { Copy-Item -LiteralPath $ExePath -Destination $backup -Force }
   Copy-Item -LiteralPath $Staged -Destination $ExePath -Force
   Remove-Item -LiteralPath $Staged -Force -ErrorAction SilentlyContinue
   Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null
+  if ($lockStream) { try { $lockStream.Dispose() } catch {} }
+  Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
 } catch {
   if (Test-Path -LiteralPath $backup) {
     try { Copy-Item -LiteralPath $backup -Destination $ExePath -Force } catch {}
   }
   try { Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null } catch {}
+  if ($lockStream) { try { $lockStream.Dispose() } catch {} }
+  Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
 "#;
@@ -3229,7 +3285,7 @@ fn powershell_exe() -> PathBuf {
 fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), String> {
     let cfg = app.state::<AppState>().config.lock().unwrap().clone();
     let exe_raw = std::env::current_exe().map_err(|e| e.to_string())?;
-    let exe = exe_raw.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let exe = strip_verbatim_prefix(&exe_raw.to_string_lossy());
     let exe_path = PathBuf::from(&exe);
     let exe_dir = exe_path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let pid = std::process::id();
@@ -3263,9 +3319,9 @@ fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), 
     let runtime_target = if cfg.runtime_dir.trim().is_empty() {
         exe_dir.join("runtime")
     } else {
-        PathBuf::from(&cfg.runtime_dir)
+        clean_path(PathBuf::from(&cfg.runtime_dir))
     };
-    let dlls_target = resolve_dlls_dir(&cfg).unwrap_or_else(|| exe_dir.join("dlls"));
+    let dlls_target = clean_path(resolve_dlls_dir(&cfg).unwrap_or_else(|| exe_dir.join("dlls")));
     fs::create_dir_all(&runtime_target).map_err(|e| format!("update install: {e}"))?;
     fs::create_dir_all(&dlls_target).map_err(|e| format!("update install: {e}"))?;
     let script = dir.join(format!("apply-{pid}.ps1"));
@@ -3296,7 +3352,7 @@ fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), 
 
 fn install_exe_update(app: &AppHandle, build: u32, staged: &Path) -> Result<(), String> {
     let exe_raw = std::env::current_exe().map_err(|e| e.to_string())?;
-    let exe = exe_raw.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let exe = strip_verbatim_prefix(&exe_raw.to_string_lossy());
     let pid = std::process::id();
     let dir = updates_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("update install: {e}"))?;
