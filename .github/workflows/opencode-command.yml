@@ -213,7 +213,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ steps.target.outputs.mode }}
           TARGET_NUMBER: ${{ steps.target.outputs.number }}
-          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_ID: ${{ github.event.comment.in_reply_to_id || github.event.comment.id }}
         run: |
           if [ ! -s /tmp/opencode/reply.md ]; then
             echo "::error::OpenCode returned an empty response."
