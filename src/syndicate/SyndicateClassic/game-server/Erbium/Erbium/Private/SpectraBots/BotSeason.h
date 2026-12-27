@@ -38,6 +38,7 @@ inline bool UsableGunName(const std::string& N, double V) {
     for (auto Odd : { "Grappl", "Boom", "Balloon", "Zipline", "Rift", "Portafort", "Bush", "Chiller", "Port-a", "Flint", "Infinity", "Drum",
                       "Harpoon", "Proximity", "Sticky", "Quad", "Stink", "Clinger" }) if (Has(Odd)) return false;
     for (auto Kind : { "Assault", "Shotgun", "SMG", "Pistol", "Sniper", "Rifle", "Minigun", "LMG" }) if (Has(Kind)) return true;
+    for (auto Kind : { "FiendHunter", "Pumpkin" }) if (Has(Kind)) return true; // Fortnitemares event weapons (14.40)
     if (From(V, 13.)) for (auto Kind : { "DMR", "Revolver", "Carbine" }) if (Has(Kind)) return true;
     return false;
 }
