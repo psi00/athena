@@ -185,7 +185,7 @@ global.codes = [""];
 // Daily challenge reroll (the circular arrow on a daily challenge): one a day, for seasons whose
 // daily challenges come from the build's export (Season 4 keeps its own).
 app.post('/fortnite/api/game/v2/profile/*/client/FortRerollDailyQuest',verifyToken,async(req,res,next)=>{
- const later={'1.11':2,'3.5.1':3,'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12,'13.40':12,'14.40':12,'14.60':12,'15.10':12,'16.00':12,'17.50':12,'18.40':12};
+ const later={'1.11':2,'2.5':2,'3.5.1':3,'5.10':5,'6.20':6,'7.40':7,'8.50':8,'9.40':9,'10.31':10,'10.40':10,'11.00':11,'12.50':12,'13.40':12,'14.40':12,'14.60':12,'15.10':12,'16.00':12,'17.50':12,'18.40':12};
  const season=later[clientBuild(req.headers['user-agent'])];
  if(!season||req.query.profileId!=='athena')return next();
  try{
@@ -207,7 +207,7 @@ app.post('/fortnite/api/game/v2/profile/*/client/ClaimQuestReward',verifyToken,a
  try{
   for(let attempt=0;attempt<4;attempt++){
    const doc=await Profile.collection.findOne({accountId:req.user.accountId});if(!doc?.profiles?.athena)return res.sendStatus(404);
-   const p=doc.profiles.athena,base=p.rvn,id=String(req.body?.questId||'');
+   const p=doc.profiles.athena,base=p.rvn,coreBase=doc.profiles.common_core?.rvn,id=String(req.body?.questId||'');
    const item=p.items?.[id]||Object.values(p.items||{}).find(i=>/^quest:/i.test(i?.templateId||'')&&i.templateId.toLowerCase()===('quest:'+id).toLowerCase());
    if(item?.attributes?.quest_state==='Completed'){
     // Pay the reward now if completion never did (a quest that reached Completed via grantQuest skipped the
@@ -218,7 +218,13 @@ app.post('/fortnite/api/game/v2/profile/*/client/ClaimQuestReward',verifyToken,a
     item.attributes.quest_state='Claimed';item.attributes.last_state_change_time=new Date().toISOString();
     // applyProgression already bumped athena's revision when it held the season at max; otherwise bump here.
     if(applied&&applied.maxed){p.updated=new Date().toISOString();}else{p.rvn++;p.commandRevision++;p.updated=new Date().toISOString();}
-    const saved=await Profile.collection.updateOne({accountId:req.user.accountId,'profiles.athena.rvn':base},{$set:{'profiles.athena':p}});
+    // Tier rewards can include V-Bucks, which applyProgression puts on common_core.
+    const filter={accountId:req.user.accountId,'profiles.athena.rvn':base},set={'profiles.athena':p};
+    if(applied){
+     const core=doc.profiles.common_core;filter['profiles.common_core.rvn']=coreBase;set['profiles.common_core']=core;
+     if(!applied.maxed){core.rvn=(core.rvn||0)+1;core.commandRevision=(core.commandRevision||0)+1;core.updated=new Date().toISOString();}
+    }
+    const saved=await Profile.collection.updateOne(filter,{$set:set});
     if(!saved.matchedCount)continue;
    }
    return res.json({profileRevision:p.rvn,profileId:'athena',profileChangesBaseRevision:base,profileChanges:[{changeType:'fullProfileUpdate',profile:p}],profileCommandRevision:p.commandRevision,serverTime:new Date().toISOString(),responseVersion:1});
@@ -317,6 +323,9 @@ app.get("/links/api/fn/mnemonic/:playlist/related", async (req, res) => {
 
   const playlist = req.params.playlist;
   if (playlist) {
+    const discovery = JSON.parse(
+      fs.readFileSync("./src/local/Discovery/Discovery.json", "utf-8")
+    );
     const results = discovery.v2.Panels[1].Pages[0].results;
 
     for (const item of results) {
@@ -1292,7 +1301,7 @@ app.post(
           }
 
           var Season = value.name.split("BR")[1];
-          var BattlePass = require(`../local/BattlePass/Jsons/${Season}.json`);
+          var BattlePass = require(`../local/Battlepass/Jsons/${Season}.json`);
           const boolLevel = athena.stats.attributes.book_level;
 
           if (BattlePass) {
@@ -1822,7 +1831,7 @@ app.post(
                   }
 
                   lootList.push({
-                    itemType: NursingHome,
+                    itemType: item,
                     itemGuid: item,
                     quantity: FreeTier[item],
                   });
@@ -3633,7 +3642,7 @@ app.post(
     const profiles = await Profile.findOne({ accountId: req.user.accountId });
 
     if (!(await profileManager.validateProfile(req.query.profileId, profiles)))
-      return error.createError(
+      return Utils.createError(
         "errors.com.epicgames.modules.profiles.operation_forbidden",
         `Unable to find template configuration for profile ${req.query.profileId}`,
         [req.query.profileId],
@@ -3728,23 +3737,21 @@ app.post(
 
       if (QuestCount < 3 && ShouldGiveQuest == true && Array.isArray(DailyQuestIDS) && DailyQuestIDS.length > 0) {
         const selectedQuests = [];
-        while (selectedQuests.length < 3) {
-          const randomIndex = Math.floor(Math.random() * DailyQuestIDS.length);
-          const quest = DailyQuestIDS[randomIndex];
-
-          if (
+        // Fewer than three quests can be left, so draw from the ones the player does not have.
+        const candidates = DailyQuestIDS.filter(
+          (quest) =>
             !Object.values(profile.items).some(
               (item) =>
                 item.templateId.toLowerCase() === quest.templateId.toLowerCase()
-            ) &&
-            !selectedQuests.includes(quest)
-          ) {
-            selectedQuests.push(quest);
-          }
+            )
+        );
+        while (selectedQuests.length < 3 && candidates.length > 0) {
+          const randomIndex = Math.floor(Math.random() * candidates.length);
+          selectedQuests.push(candidates.splice(randomIndex, 1)[0]);
         }
 
         for (const quest of selectedQuests) {
-          const NewQuestID = functions.MakeID();
+          const NewQuestID = v4();
 
           profile.items[NewQuestID] = {
             templateId: quest.templateId,
@@ -4223,8 +4230,9 @@ app.post(
           const profileDocument = profiles;
           profile = profileDocument?.profiles[req.query.profileId];
           // log.debug(JSON.stringify(req.body));
-          if (req.body.fallbackLoadoutIndex != -1) {
-            item = profile.items[`Helix${fallbackLoadoutIndex - 1}-loadout`];
+          const { fallbackLoadoutIndex } = req.body;
+          if (fallbackLoadoutIndex != -1) {
+            const item = profile.items[`Helix${fallbackLoadoutIndex - 1}-loadout`];
             if (!item)
               return Utils.createError(
                 "errors.com.epicgames.modules.profiles.operation_forbidden",
@@ -4252,7 +4260,7 @@ app.post(
 
           var it = Object.entries(profile.items);
           profile.items = Object.fromEntries(it);
-          profile.stats.attributes.loadouts.splice(req.body.index);
+          profile.stats.attributes.loadouts.splice(req.body.index, 1);
 
           if (profileDocument?.profiles[req.query.profileId]) {
             profileDocument.profiles[req.query.profileId].rvn += 1;

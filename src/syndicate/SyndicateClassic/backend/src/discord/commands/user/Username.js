@@ -115,7 +115,16 @@ export async function execute(interaction) {
     const username = interaction.options.getString("username");
     const oldUsername = user.username;
 
-    await user.updateOne({ $set: { username: username } });
+    if (!/^[a-zA-Z0-9_ -]{3,24}$/.test(username))
+      return interaction.editReply({
+        content: "Your username must be 3-24 letters, numbers, spaces, _ or -.",
+      });
+    const username_lower = username.toLowerCase();
+    if (await Users.exists({ username_lower, accountId: { $ne: user.accountId } }))
+      return interaction.editReply({ content: "That username is already in use." });
+
+    // Login, friend search and invites look players up by username_lower.
+    await user.updateOne({ $set: { username, username_lower } });
 
     const embed = new EmbedBuilder()
       .setTitle("Username changed")
