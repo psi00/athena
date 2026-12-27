@@ -299,9 +299,9 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
   - **OpenCode automation**: `.github/workflows/opencode-review.yml` reviews every same-repo PR
     when it is opened and comments the result; `.github/workflows/opencode-issue.yml` investigates
     every newly opened issue and comments its findings. Both run `opencode run` with
-    `opencode-go/deepseek-v4.1-flash` (pinned CLI 2.6.7) and require the repository secret
-    `OPENCODE_API_KEY` (OpenCode Go / Console API key). The issue workflow only runs from the
-    default branch (`main`), so it activates after `dev` is promoted there.
+    `opencode-go/deepseek-v4.1-flash` (pinned CLI 2.6.7), require the repository secret
+    `OPENCODE_API_KEY` (OpenCode Go / Console API key), and activate from the default branch
+    (`dev`) once merged there.
   - Every merge/push to `main` triggers `.github/workflows/release.yml` and publishes the next
     `prerelease-<run_number>` (exe + full bundle); only promote `dev` to `main` when it is ready
     for testers.
