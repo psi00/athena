@@ -2742,16 +2742,19 @@ static bool SyndicateTraceGround(const FVector& Anchor, FVector& Out)
     return Found;
 }
 
-// The boss's own bot data, looked up in the asset registry because its folder is not known. It carries the
-// right pawn, voice and weapon. Null when this build has none or it can not be loaded.
-static UObject* SyndicateGasketBotData(const char* Token, const UClass* BDClass)
+// Lists the build's Gasket bot data (path, normalized name) from the asset registry. False while the registry has
+// no bot data at all: it is not filled yet, so the search is tried again.
+static std::vector<std::pair<std::wstring, std::string>> SyndicateGasketBotDataPaths;
+static bool SyndicateFindGasketBotData()
 {
-    static std::vector<std::pair<std::wstring, std::string>> Found;
     static bool Searched = false;
+    auto& Found = SyndicateGasketBotDataPaths;
     if (!Searched)
     {
+        auto Assets = SyndicateRegistryAssets(L"FortAthenaAIBotCustomizationData");
+        if (Assets.empty()) return false;
         Searched = true;
-        for (auto& [Path, Asset] : SyndicateRegistryAssets(L"FortAthenaAIBotCustomizationData"))
+        for (auto& [Path, Asset] : Assets)
         {
             std::string Full = SyndicateNormToken(std::string(Path.begin(), Path.end()));
             if (Full.find("gasket") == std::string::npos && Full.find("hightower") == std::string::npos) continue;
@@ -2760,9 +2763,16 @@ static UObject* SyndicateGasketBotData(const char* Token, const UClass* BDClass)
         }
         if (Found.empty()) printf("[Syndicate][AITest] no gasket bot data in this build\n");
     }
+    return true;
+}
+
+// The boss's own bot data, looked up by name because its folder is not known. It carries the right pawn, voice and
+// weapon. Null when this build has none or it can not be loaded.
+static UObject* SyndicateGasketBotData(const char* Token, const UClass* BDClass)
+{
     // Several entries can carry the hero's name (allies, minions): the one named after a boss goes first.
     for (bool WantBoss : { true, false })
-        for (auto& [Path, Asset] : Found)
+        for (auto& [Path, Asset] : SyndicateGasketBotDataPaths)
         {
             if (Asset.find(Token) == std::string::npos || (Asset.find("boss") != std::string::npos) != WantBoss) continue;
             if (Asset.find("hench") != std::string::npos || Asset.find("robot") != std::string::npos) continue;
@@ -2790,7 +2800,7 @@ static void SyndicateLogBossAudio(AFortPlayerPawnAthena* Pawn, const char* BossK
             if (!Wanted) continue;
             auto FieldClass = *(void**)(__int64(Prop) + 0x8);
             std::string Value = "-";
-            if (*(uint64*)(__int64(FieldClass) + 0x10) & ObjectPropertyFlag)
+            if (SyndicateReadable(FieldClass, 0x18) && (*(uint64*)(__int64(FieldClass) + 0x10) & ObjectPropertyFlag))
             {
                 auto Obj = GetFromOffset<UObject*>(Pawn, GetFromOffset<uint32>(Prop, Offsets::Offset_Internal));
                 Value = !Obj ? "null" : SyndicateSafeObject(Obj) ? Obj->Name.ToString().c_str() : "?";
@@ -2857,6 +2867,13 @@ static void SyndicateSpawnGasketBosses()
             printf("[Syndicate][AITest] gasket base missing class=%s base=%s\n",
                 BDClass ? "ok" : "null", Base ? "ok" : "null");
         }
+        return;
+    }
+    // Give the asset registry up to 10 tries (one a second) before settling for Midas's bot data.
+    static int RegistryTries = 0;
+    if (!SyndicateFindGasketBotData() && ++RegistryTries <= 10)
+    {
+        if (RegistryTries == 10) printf("[Syndicate][AITest] asset registry has no bot data; using the fallback\n");
         return;
     }
     for (int I = 0; I < 3; ++I)
