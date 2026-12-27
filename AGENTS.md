@@ -247,10 +247,12 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
 - **Release bundle**: `.github/scripts/package-release.ps1` assembles `Athena.zip` containing
   `Athena.exe`, `dlls/` (all game/client DLLs), and `runtime/` (repo backend + Matchmaker +
   seed `Server` + `npm ci` `node_modules` + bundled `node.exe` + only `mongod.exe`/required DLLs/
-  licenses). CI (`.github/workflows/release.yml`) builds the launcher + all C++ DLLs with MSBuild,
-  downloads MongoDB 8.3.11 with SHA-256 verification, runs the script (fast .NET zip), and
-  publishes `Athena.exe`, `Athena.exe.sha256`, `Athena.zip`, `Athena.zip.sha256` on each
-  `prerelease-<run_number>`. It also runs on pull requests (building without publishing). Local test:
+  licenses). CI (`.github/workflows/release.yml`) builds the launcher + all C++ DLLs with MSBuild
+  (restoring the `Detours` NuGet package for Cobalt), downloads MongoDB 8.3.11 with SHA-256
+  verification (the archive lacks the VC runtime DLLs, so CI falls back to the runner's System32
+  copies), runs the script (fast .NET zip), and publishes `Athena.exe`, `Athena.exe.sha256`,
+  `Athena.zip`, `Athena.zip.sha256` on each `prerelease-<run_number>`. It also runs on pull
+  requests (building without publishing). Local test:
   `pwsh .github/scripts/package-release.ps1 -DistDir dist -DllsDir dev/dlls -ExePath dev/Athena.exe -MongoDir runtime/Dependencies/MongoDB -NodeExe "C:\Program Files\nodejs\node.exe"`.
 - **DLLs** (MSBuild Release x64, `OutDir=dev/build/<module>/out`, `IntDir=dev/build/<module>/int`,
   logs in `dev/build/<module>.log`, copy outputs into `dev/dlls/`):

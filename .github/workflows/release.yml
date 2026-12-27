@@ -119,6 +119,7 @@ jobs:
           $bin = Get-ChildItem -Path $unpacked -Recurse -Filter 'mongod.exe' -File | Select-Object -First 1
           if (-not $bin) { throw 'mongod.exe not found in the MongoDB archive' }
           New-Item -ItemType Directory -Force -Path 'dist\mongodb' | Out-Null
+          # MongoDB's zip does not include the VC runtime; fall back to System32.
           foreach ($name in 'mongod.exe', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
             $file = Join-Path $bin.DirectoryName $name
             if (-not (Test-Path $file)) { $file = (Get-ChildItem -Path $unpacked -Recurse -File -Filter $name | Select-Object -First 1).FullName }
@@ -141,6 +142,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: prerelease-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: "Athena prerelease #${{ github.run_number }}"
           prerelease: true
           generate_release_notes: true
