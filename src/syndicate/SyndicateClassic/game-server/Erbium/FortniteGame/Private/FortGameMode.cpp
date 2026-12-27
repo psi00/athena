@@ -6434,7 +6434,7 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
     FinishWorldInitializationOG(_this, WorldManager);
 
 
-    auto AddToTierData = [&](const UDataTable* Table, TArray<FFortLootTierData*>& TempArr)
+    auto AddToTierData = [&](const UDataTable* Table, std::unordered_map<int64, FFortLootTierData*>& TempArr)
         {
             if (!Table)
                 return;
@@ -6446,13 +6446,13 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
                     for (auto& ParentTable : CompositeTable->ParentTables)
                         if (ParentTable)
                             for (auto& [Key, Val] : *(TMap<int32, FFortLootTierData*>*) (__int64(ParentTable) + 0x30))
-                                TempArr.Add(Val);
+                                TempArr[Key] = Val;
 
                 for (auto& [Key, Val] : *(TMap<int32, FFortLootTierData*>*) (__int64(Table) + 0x30))
                 {
                     bool bFound = false;
 
-                    for (auto& TierData : TempArr)
+                    for (auto& [_, TierData] : TempArr)
                         if (TierData->TierGroup == Val->TierGroup && TierData->LootPackage == Val->LootPackage)
                         {
                             TierData = Val;
@@ -6461,36 +6461,25 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
                         }
 
                     if (!bFound)
-                        TempArr.Add(Val);
+                        TempArr[Key] = Val;
                 }
             }
             else
             {
+                // Rows are told apart by row name, like the packages below: several tiers of one group can share a
+                // package, and matching on group and package kept only the last of them.
                 if (auto CompositeTable = Table->Cast<UCompositeDataTable>())
                     for (auto& ParentTable : CompositeTable->ParentTables)
                         if (ParentTable)
                             for (auto& [Key, Val] : (TMap<FName, FFortLootTierData*>) ParentTable->RowMap)
-                                TempArr.Add(Val);
+                                TempArr[SyndicateLootKey(Key)] = Val;
 
                 for (auto& [Key, Val] : (TMap<FName, FFortLootTierData*>) Table->RowMap)
-                {
-                    bool bFound = false;
-
-                    for (auto& TierData : TempArr)
-                        if (TierData->TierGroup == Val->TierGroup && TierData->LootPackage == Val->LootPackage)
-                        {
-                            TierData = Val;
-                            bFound = true;
-                            break;
-                        }
-
-                    if (!bFound)
-                        TempArr.Add(Val);
-                }
+                    TempArr[SyndicateLootKey(Key)] = Val;
             }
         };
 
-    auto AddToPackages = [&](const UDataTable* Table, std::unordered_map<int32, FFortLootPackageData*>& TempArr)
+    auto AddToPackages = [&](const UDataTable* Table, std::unordered_map<int64, FFortLootPackageData*>& TempArr)
         {
             if (!Table)
                 return;
@@ -6513,11 +6502,11 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
                     for (auto& ParentTable : CompositeTable->ParentTables)
                         if (ParentTable)
                             for (auto& [Key, Val] : (TMap<FName, FFortLootPackageData*>) ParentTable->RowMap)
-                                TempArr[Key.ComparisonIndex] = Val;
+                                TempArr[SyndicateLootKey(Key)] = Val;
 
                 for (auto& [Key, Val] : (TMap<FName, FFortLootPackageData*>) Table->RowMap)
                 {
-                    TempArr[Key.ComparisonIndex] = Val;
+                    TempArr[SyndicateLootKey(Key)] = Val;
                 }
             }
         };
@@ -6529,17 +6518,17 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
     if (!Playlist || wcsstr(FConfiguration::Playlist, L"Intro_Apollo"))
         Playlist = FindObject<UFortPlaylistAthena>(L"/Game/Athena/Playlists/Playlist_DefaultSolo.Playlist_DefaultSolo");
 
-    TArray<FFortLootTierData*> LootTierDataTempArr;
+    std::unordered_map<int64, FFortLootTierData*> LootTierDataTempArr;
     auto LootTierData = Playlist ? Playlist->LootTierData.Get() : nullptr;
     if (!LootTierData)
         LootTierData = FindObject<UDataTable>(GameMode->HasWarmupRequiredPlayerCount() ? L"/Game/Items/Datatables/AthenaLootTierData_Client.AthenaLootTierData_Client" : L"/Game/Items/Datatables/LootTierData_Client.LootTierData_Client");
     if (LootTierData)
         AddToTierData(LootTierData, LootTierDataTempArr);
 
-    for (auto& Val : LootTierDataTempArr)
-        TierDataMap[Val->TierGroup.ComparisonIndex].Add(Val);
+    for (auto& [_, Val] : LootTierDataTempArr)
+        TierDataMap[SyndicateLootKey(Val->TierGroup)].Add(Val);
 
-    std::unordered_map<int32, FFortLootPackageData*> LootPackageTempArr;
+    std::unordered_map<int64, FFortLootPackageData*> LootPackageTempArr;
     auto LootPackages = Playlist ? Playlist->LootPackages.Get() : nullptr;
     if (!LootPackages)
         LootPackages = FindObject<UDataTable>(GameMode->HasWarmupRequiredPlayerCount() ? L"/Game/Items/Datatables/AthenaLootPackages_Client.AthenaLootPackages_Client" : L"/Game/Items/Datatables/LootPackages_Client.LootPackages_Client");
@@ -6547,7 +6536,7 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
         AddToPackages(LootPackages, LootPackageTempArr);
 
     for (auto& [_, Val] : LootPackageTempArr)
-        LootPackageMap[Val->LootPackageID.ComparisonIndex].Add(Val);
+        LootPackageMap[SyndicateLootKey(Val->LootPackageID)].Add(Val);
 
     auto GameFeatureDataClass = FindClass("FortGameFeatureData");
     if (GameFeatureDataClass)
@@ -6573,7 +6562,7 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
 
                 if (LTDFeatureData)
                 {
-                    TArray<FFortLootTierData*> LTDTempData;
+                    std::unordered_map<int64, FFortLootTierData*> LTDTempData;
 
                     AddToTierData(LTDFeatureData, LTDTempData);
 
@@ -6600,16 +6589,13 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
                                         AddToTierData(Override.Second.LootTierData.Get(), LTDTempData);
                     }
 
-                    //for (auto& [_, Val] : LTDTempData)
-                    //    TierDataAllGroups.Add(Val);
-
-                    for (auto& Val : LTDTempData)
-                        TierDataMap[Val->TierGroup.ComparisonIndex].Add(Val);
+                    for (auto& [_, Val] : LTDTempData)
+                        TierDataMap[SyndicateLootKey(Val->TierGroup)].Add(Val);
                 }
 
                 if (LootPackageData)
                 {
-                    std::unordered_map<int32, FFortLootPackageData*> LPTempData;
+                    std::unordered_map<int64, FFortLootPackageData*> LPTempData;
 
                     AddToPackages(LootPackageData, LPTempData);
 
@@ -6638,7 +6624,7 @@ void AFortGameMode::FinishWorldInitialization(AFortGameMode* _this, AActor* Worl
 
 
                     for (auto& [_, Val] : LPTempData)
-                        LootPackageMap[Val->LootPackageID.ComparisonIndex].Add(Val);
+                        LootPackageMap[SyndicateLootKey(Val->LootPackageID)].Add(Val);
                 }
             }
         }

@@ -3,6 +3,7 @@
 #include "FortInventory.h"
 #include "FortGameStateAthena.h"
 #include "../../Engine/Public/DataTable.h"
+#include "LootRoll.h"
 
 struct FFortGameFeatureLootTableData
 {
@@ -69,8 +70,13 @@ public:
 
 //inline TArray<FFortLootTierData*> TierDataAllGroups;
 //inline TArray<FFortLootPackageData*> LPGroupsAll;
-inline std::map<int32, TArray<FFortLootTierData*>> TierDataMap;
-inline std::map<int32, TArray<FFortLootPackageData*>> LootPackageMap;
+// Before 20.00 a name is a text index plus a number; from 20.00 on the index covers both.
+inline int64 SyndicateLootKey(const FName& Name)
+{
+    return VersionInfo.FortniteVersion < 20 ? SyndicateLootRoll::NameKey(Name.ComparisonIndex, Name.Number) : (int64)Name.ComparisonIndex;
+}
+inline std::map<int64, TArray<FFortLootTierData*>> TierDataMap;     // by SyndicateLootKey(TierGroup)
+inline std::map<int64, TArray<FFortLootPackageData*>> LootPackageMap; // by SyndicateLootKey(LootPackageID)
 // Chapter 2 (Fortnite 11.00+), FortLootPackage.cpp: is the item in the season's real loot pool (always true before 11)?
 bool SyndicateInChapter2LootPool(const UObject* Item);
 bool SyndicateVaultedThisSeason(const UObject* Item);
