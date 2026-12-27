@@ -136,13 +136,15 @@ function ready(id,dir=runtime){
  return !!live&&live.Mode===t.mode&&live.Build===build&&(!t.assignedPid||t.assignedPid===live.Pid)&&live.Accepting;
 }
 function reserveRemote(mode,accountId,host,remoteTicket,dir=runtime,build=selectedBuild(dir)){
- if(mode==='50v50' && build!=='4.5')throw Error('50v50 is available only in Season 4.');
+ if(mode==='50v50' && !['4.5','10.40'].includes(build))throw Error('50v50 is available only in Season 4 and Season X.');
  if(mode==='eventtest' && build!=='4.5')throw Error('Rocket Event is available only in Season 4.5.');
  if(!playlistNames[mode]||!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)||!/^[a-f0-9]{32}$/.test(remoteTicket))throw Error('Invalid remote playlist response');
  const id=remoteTicket,t={id,mode,build,accountId,host,remoteTicket,expires:Date.now()+600000,reservedUntil:Date.now()+300000};write(ticketPath(id,dir),t);return t;
 }
-async function ticketReady(id,dir=runtime){const t=readTicket(id,dir);if(!t)return false;if(!t.host)return ready(id,dir);try{const r=await fetch('http://'+t.host+':3552/playlist/status/'+t.remoteTicket,{signal:AbortSignal.timeout(3000)});const s=await r.json();return r.ok&&s.ready&&s.mode===t.mode&&(s.build||'4.5')===(t.build||'4.5');}catch{return false;}}
-async function releaseTicket(id,played,dir=runtime){const t=readTicket(id,dir);if(t?.host)try{await fetch('http://'+t.host+':3552/playlist/release/'+t.remoteTicket,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({played}),signal:AbortSignal.timeout(3000)});}catch{}release(id,played,dir);}
+// A share-code host refuses internet requests without the join key (src/Utils/syndicateDirect.js, directGuard).
+function guestKeyHeader(dir=runtime){const saved=read(path.join(dir,'remote-host.json')),key=saved?.key;return typeof key==='string'&&/^[a-f0-9]{32}$/.test(key)?{'x-tilted-direct':key}:{};}
+async function ticketReady(id,dir=runtime){const t=readTicket(id,dir);if(!t)return false;if(!t.host)return ready(id,dir);try{const r=await fetch('http://'+t.host+':3552/playlist/status/'+t.remoteTicket,{headers:guestKeyHeader(dir),signal:AbortSignal.timeout(3000)});const s=await r.json();return r.ok&&s.ready&&s.mode===t.mode&&(s.build||'4.5')===(t.build||'4.5');}catch{return false;}}
+async function releaseTicket(id,played,dir=runtime){const t=readTicket(id,dir);if(t?.host)try{await fetch('http://'+t.host+':3552/playlist/release/'+t.remoteTicket,{method:'POST',headers:{'Content-Type':'application/json',...guestKeyHeader(dir)},body:JSON.stringify({played}),signal:AbortSignal.timeout(3000)});}catch{}release(id,played,dir);}
 function release(id,played,dir=runtime){const t=readTicket(id,dir);if(!t)return;t.reservedUntil=played?Date.now()+90000:0;if(played)t.assignedPid=hostStatus(dir)?.Pid;write(ticketPath(id,dir),t);}
 function ticketError(id,dir=runtime){const t=readTicket(id,dir),e=read(path.join(dir,'playlist-error.json'));return t && e?.Id===t.requestId?e.Message:null;}
-module.exports={prewarm,modeFromName,selectedBuild,requireBuild,ticketError,reserveRemote,ticketReady,releaseTicket,runtime,read,write,playlistMode,playlistNames,hostStatus,hostPort,reserve,readTicket,ticketPath,ready,release};
+module.exports={prewarm,modeFromName,selectedBuild,requireBuild,ticketError,reserveRemote,ticketReady,releaseTicket,guestKeyHeader,runtime,read,write,playlistMode,playlistNames,hostStatus,hostPort,reserve,readTicket,ticketPath,ready,release};
