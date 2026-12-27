@@ -392,6 +392,14 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 {
 	TArray<FFortLootPackageData*> LPGroups{};
 
+	if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+	{
+		static std::unordered_set<std::string> Seen1440Groups;
+		const std::string GroupName = TierGroup.ToString().c_str();
+		if (Seen1440Groups.insert(GroupName).second)
+			printf("[SyndicateLoot] 14.40 tier group=%s standard=%d\n", GroupName.c_str(), int(Syndicate1440StandardLootGroup(GroupName)));
+	}
+
 	for (auto const& Val : LootPackageMap[SyndicateLootKey(Package)])
 	{
 		if (!Val)
@@ -421,7 +429,15 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
         // groups are additionally restricted to the curated season pool.
         if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
         {
-            if (auto Def = Val->ItemDefinition.Get())
+            auto Def = Val->ItemDefinition.Get();
+            if (!Def)
+            {
+                // Item rows whose soft reference has not resolved yet would consume a weighted pick and
+                // then drop nothing; skip them so 14.40 rolls keep their effective drop counts. Package
+                // calls recurse and are filtered at their leaf item rows.
+                if (Val->LootPackageCall.Num() <= 1) continue;
+            }
+            else
             {
                 const std::string Name = Def->Name.ToString().c_str();
                 if (Syndicate1440VaultedItem(Name)) continue;

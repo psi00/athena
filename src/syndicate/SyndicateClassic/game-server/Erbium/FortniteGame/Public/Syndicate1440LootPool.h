@@ -52,10 +52,10 @@ inline bool Syndicate1440LootPoolItem(std::string_view Name)
         "TID_Context_BouncePad_Athena",          // Bouncer
         "TID_Context_FrostedTips_Athena",        // Fire Trap
         "TID_Floor_FrostedTips_Athena",          // Fire Trap (floor weapon def)
-        // Faction / POI / boss items present in 14.40
-        "WID_HighTower_",                        // Marvel boss mythics
-        "AGID_Athena_Keycard_",                  // Doom's Domain / Stark Industries keycards
     };
+    // Event/boss-only items (WID_HighTower_* mythics, AGID_Athena_Keycard_*, Fortnitemares
+    // WID_Special_FiendHunter_*, WID_Figment_Launcher_Pumpkin_*) are deliberately not in this
+    // standard-pool list: they stay in their own event/POI tables, which bypass the standard filter.
     for (auto Prefix : Prefixes)
         if (Name.rfind(Prefix, 0) == 0)
             return true;
@@ -77,18 +77,30 @@ inline bool Syndicate1440LootAllowed(std::string_view Name)
 
 // Vaulted / old-Chapter items that must never roll in Chapter 2 Season 4, even from special POI or
 // event tier groups that keep their own tables (e.g. Stark/Doom chests). Event-only 14.40 items
-// such as the Fiend Hunter Crossbow are not listed here and stay available through their own tables.
+// such as the Fiend Hunter Crossbow and Pumpkin Launcher are not listed here and stay available
+// through their own tables.
 inline bool Syndicate1440VaultedItem(std::string_view Name)
 {
-    return Name.rfind("WID_Assault_Surgical_", 0) == 0    // Scoped Assault Rifle (vaulted 14.20)
-        || Name.rfind("WID_Shotgun_SlugFire_", 0) == 0   // Charge Shotgun (vaulted 14.40)
-        || Name.rfind("WID_Launcher_Rocket_", 0) == 0    // Rocket Launcher (vaulted 14.40)
+    return Name.rfind("WID_Assault_Surgical_", 0) == 0       // Scoped Assault Rifle (vaulted 14.20)
+        || Name.rfind("WID_Shotgun_SlugFire_", 0) == 0      // Charge Shotgun (vaulted 14.40)
+        || Name.rfind("WID_Shotgun_SemiAuto_Athena_", 0) == 0 // Tactical Shotgun (vaulted C2S4)
+        || Name.rfind("WID_Launcher_Rocket_", 0) == 0       // Rocket Launcher (vaulted 14.40)
+        || Name.rfind("WID_Launcher_Grenade_Athena_", 0) == 0 // Grenade Launcher (Chapter 1)
+        || Name.rfind("WID_Sniper_NoScope_Athena_", 0) == 0 // Hunting Rifle (Chapter 1)
+        || Name.rfind("WID_Sniper_Standard_Scope_Athena_", 0) == 0 // old Semi-Auto Sniper
+        || Name.rfind("WID_Pistol_HandCannon_Athena_", 0) == 0 // Hand Cannon (Chapter 1)
+        || Name.rfind("WID_DualPistol_", 0) == 0            // Dual Pistols (Chapter 1)
+        || Name.rfind("WID_Hook_Gun_", 0) == 0              // Grappler (Chapter 1)
+        || Name.rfind("WID_RC_Rocket_", 0) == 0             // Guided Missile (Chapter 1)
         || Name.find("Jump_Pad") != std::string_view::npos
         || Name.find("Launch_Pad") != std::string_view::npos
         || Name.find("Spike") != std::string_view::npos
         || Name.find("Campfire") != std::string_view::npos
         || Name.find("ContextTrap") != std::string_view::npos
-        || Name == "Athena_PurpleStuff";                 // Slurp Juice (not in the C2S4 pool)
+        || Name == "Athena_PurpleStuff"                     // Slurp Juice (not in the C2S4 pool)
+        || Name == "Athena_Rift_Item"                       // Rift-To-Go (Chapter 1)
+        || Name == "Athena_KnockGrenade"                    // Impulse Grenade (Chapter 1)
+        || Name == "Athena_GasGrenade";                     // Stink Bomb (Chapter 1)
 }
 
 // Standard loot tier groups whose item rows must belong to the 14.40 pool. Special POI/event
