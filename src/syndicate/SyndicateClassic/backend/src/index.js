@@ -140,6 +140,12 @@ app.all("/unknown", (req, res) => {
 app.use(proxyLobby);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use((req, res, next) => {
+  if (req.path.startsWith('/party/') || req.path.includes('/matchmakingservice/')) {
+    console.log('[req-debug]', req.method, req.path, JSON.stringify(req.body || {}));
+  }
+  next();
+});
 const importRoutes = async (dir) => {
   for (const fileName of fs.readdirSync(path.join(__dirname, dir))) {
     if (fileName.includes(".map") || !fileName.endsWith(".js")) continue; // skip backups like Fortnite.js.before-*
@@ -151,7 +157,7 @@ const importRoutes = async (dir) => {
   }
 };
 await importRoutes("Routes");
-app
+const httpServer = app
   .listen(PORT, () => {
     log.backendstart(`Backend started listening on port ${PORT}`);
     process.env.XMPP_PORT="7070";
@@ -163,6 +169,10 @@ app
       process.exit(0);
     } else throw err;
   });
+// Icicle: Node's default 5 s keep-alive raced the game's pooled libcurl connections (reused right as the
+// backend closed them -> ECONNRESET mid-request, e.g. profileToken/verify, and the game hung in matchmaking).
+httpServer.keepAliveTimeout = 120000;
+httpServer.headersTimeout = 121000;
 const loggedUrls = new Set();
 app.use((req, res, next) => {
   const url = req.originalUrl;

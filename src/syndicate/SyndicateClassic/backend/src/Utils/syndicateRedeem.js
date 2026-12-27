@@ -14,8 +14,7 @@ import {ensureSharedWallet, walletId} from './syndicateShopWallet.js';
 import {REWARDS} from './syndicateRedeemItems.js';
 export {REWARDS, REDEEM_ONLY, redeemedItems} from './syndicateRedeemItems.js';
 
-// Redeem codes need your own relay: set TILTED_REDEEM_URL. Empty = redeem codes are off.
-const SERVER = (process.env.TILTED_REDEEM_URL || '').replace(/\/+$/, '');
+const SERVER = (process.env.TILTED_REDEEM_URL || 'https://springs-relay.yadielnegron250.workers.dev').replace(/\/+$/, '');
 
 export function normalizeCode(code) {
   let body = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');

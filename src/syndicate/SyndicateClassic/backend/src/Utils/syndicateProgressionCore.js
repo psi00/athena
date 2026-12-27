@@ -23,6 +23,31 @@ export function syncChapter2Tier(athena){
 // reached through an older build), which left Season 8 lockers without some pass outfits. Only cosmetics: V-Bucks,
 // XP boosts and tokens are never handed out again. Not while Unlock all holds the season at max (those tiers were not
 // earned). Returns how many items were added.
+// A variant token alone does not add the style to an existing locker entry.
+function unlockPassStyle(items, reward) {
+  if (!reward.connectedTemplate || !Array.isArray(reward.new_variants)) return 0;
+  const cosmetic = Object.values(items).find(
+    i => i.templateId?.toLowerCase() === reward.connectedTemplate.toLowerCase()
+  );
+  if (!cosmetic) return 0;
+  const attributes = (cosmetic.attributes ??= {});
+  const variants = (attributes.variants ??= []);
+  let changed = 0;
+  for (const { channel, added } of reward.new_variants) {
+    if (!channel || !Array.isArray(added) || !added.length) continue;
+    let slot = variants.find(v => v.channel?.toLowerCase() === channel.toLowerCase());
+    if (!slot) variants.push((slot = { channel, active: added[0], owned: [] }));
+    slot.owned ??= [];
+    for (const tag of added)
+      if (!slot.owned.includes(tag)) {
+        slot.owned.push(tag);
+        attributes.item_seen = false;
+        changed++;
+      }
+  }
+  return changed;
+}
+
 export function grantMissingPassCosmetics(athena){
   const s=athena?.stats?.attributes;if(!s)return 0;
   const season=activeSeason(athena);if(!tables[season]||seasonMaxed(s,season))return 0;
@@ -31,8 +56,9 @@ export function grantMissingPassCosmetics(athena){
   for(const [track,table,enabled] of [['free',tables[season].SeasonFreeBattlepass,true],['paid',tables[season].SeasonPaidBattlepass,!!s.book_purchased]]){
    if(!enabled)continue;
    for(const row of table)if(row.Level>=1&&row.Level<=reached)for(const reward of row.Rewards||[]){
+    added+=unlockPassStyle(athena.items,reward);
     const id=reward.templateId||reward.TemplateId;if(!id||!/^(Athena(Character|Backpack|Pickaxe|Glider|Dance|ItemWrap|SkyDiveContrail|LoadingScreen|MusicPack|Pet|PetCarrier|Spray|Emoji|Toy)|HomebaseBannerIcon):/i.test(id)||owned.has(id.toLowerCase()))continue;
-    athena.items['tilted_s'+season+'_'+track+'_'+row.Level+'_'+id]={templateId:id,quantity:1,attributes:{item_seen:false,level:1,xp:0,variants:reward.variants||[]}};
+    athena.items['tilted_s'+season+'_'+track+'_'+row.Level+'_'+id]={templateId:id,quantity:1,attributes:{item_seen:false,level:1,xp:0,variants:structuredClone(reward.variants||[])}};
     owned.add(id.toLowerCase());added++;
    }
   }
@@ -85,11 +111,12 @@ export function applyProgression(profiles, amount=0) {
    const last=s[key+track+'_reward_tier']??(season===4?s.tilted_season4_reward_tier||0:0);
    for(let tier=last+1;tier<=s.book_level;tier++)for(const reward of table.find(r=>r.Level===tier)?.Rewards||[]){
     const id=reward.templateId||reward.TemplateId;if(!id)continue;
+    unlockPassStyle(a.items,reward);
     const target=/^Currency:/i.test(id)?c:a;
     const existing=Object.entries(target.items).find(([,v])=>v.templateId?.toLowerCase()===id.toLowerCase());
     const stack=/^(Currency|Token):/i.test(id);
     if(existing){if(stack)existing[1].quantity=(Number(existing[1].quantity)||0)+(reward.quantity||1);continue;}
-    target.items['tilted_s'+season+'_'+track+'_'+tier+'_'+id]={templateId:id,quantity:reward.quantity||1,attributes:{item_seen:false,level:1,xp:0,variants:reward.variants||[],...(/^Currency:/i.test(id)?{platform:'Shared'}:{})}};
+    target.items['tilted_s'+season+'_'+track+'_'+tier+'_'+id]={templateId:id,quantity:reward.quantity||1,attributes:{item_seen:false,level:1,xp:0,variants:structuredClone(reward.variants||[]),...(/^Currency:/i.test(id)?{platform:'Shared'}:{})}};
    }
    s[key+track+'_reward_tier']=s.book_level;
   }

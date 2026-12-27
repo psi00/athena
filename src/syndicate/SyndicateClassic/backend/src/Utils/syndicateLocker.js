@@ -57,7 +57,9 @@ export async function publishCharacter(accountId,profile){
  // Always refresh the .txt the match server reads: a CID when an outfit is chosen, or "DEFAULT" for the empty/
  // random-default slot. Skipping the write left a stale CID, so picking the default slot kept the last-worn skin
  // (bug: a skin applied instead of a random default recruit).
- await fs.writeFile(new URL(`${name}.txt`,folder),/^CID_[a-z0-9_]+$/i.test(selected.character)?selected.character:'DEFAULT','utf8');
+ const cidFile=new URL(name+'.txt',folder),cidTemp=new URL(name+'.'+crypto.randomUUID()+'.txt.tmp',folder);
+ await fs.writeFile(cidTemp,/^CID_[a-z0-9_]+$/i.test(selected.character)?selected.character:'DEFAULT','utf8');
+ await fs.rename(cidTemp,cidFile);
  const file=new URL(`${name}.loadout`,folder),temp=new URL(`${name}.${process.pid}.${crypto.randomUUID()}.loadout.tmp`,folder);
  await fs.writeFile(temp,Object.entries(selected).map(([k,v])=>`${k}=${v}`).join('\n'),'utf8');
  await fs.rename(temp,file);

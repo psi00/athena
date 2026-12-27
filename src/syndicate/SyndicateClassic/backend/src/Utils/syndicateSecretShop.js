@@ -33,7 +33,7 @@ export async function purchase(accountId,templateId){
    const doc=await Profile.collection.findOne({accountId});if(!doc?.profiles?.athena||!doc.profiles.common_core)throw new Error('Account profile is missing.');
    const a=doc.profiles.athena,c=doc.profiles.common_core,ar=a.rvn,cr=c.rvn,have=owned(a);
    if(have.has(offer.id.toLowerCase()))throw new Error('You already own '+offer.name+'.');
-   if(!debitShopWallet(c,offer.price).ok)throw new Error('Not enough V-Bucks.');
+   if(!debitShopWallet(c,offer.price,true).ok)throw new Error('Not enough V-Bucks.');
    const loot=[];
    for(const id of offer.items.map(i=>i.id)){
     if(have.has(id.toLowerCase()))continue;

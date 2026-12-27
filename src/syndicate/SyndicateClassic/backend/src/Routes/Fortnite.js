@@ -2087,7 +2087,7 @@ app.post(
             // Debit the shared wallet (common_core). Legacy builds buy on profile0, which only mirrors that
             // balance, so debiting profile0 would be reset by the wallet sync and the V-Bucks never drop.
             const sharedWallet = req.query.profileId === "profile0" ? profiles.profiles.common_core : profile;
-            const result = debitShopWallet(sharedWallet, findOfferId.offerId.devName.endsWith(".SingleTier.01") ? 0 : p.finalPrice);
+            const result = debitShopWallet(sharedWallet, findOfferId.offerId.devName.endsWith(".SingleTier.01") ? 0 : p.finalPrice, true);
             if (!result.ok) return Utils.createError(
               "errors.com.epicgames.currency.mtx.insufficient",
               `You can not afford this item (${p.finalPrice}), you only have ${result.balance}.`,

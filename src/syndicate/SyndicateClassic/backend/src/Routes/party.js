@@ -19,6 +19,7 @@ function prewarmFromMeta(meta) {
     for (const [key, value] of Object.entries(meta || {})) {
       if (!/playlist/i.test(key)) continue;
       const mode = playlists.modeFromName(typeof value === "string" ? value : JSON.stringify(value));
+      console.log('[playlist] party meta', key, JSON.stringify(value), '->', mode);
       if (mode) { playlists.prewarm(mode); return; }
     }
   } catch { /* matchmaking still works the old way */ }
@@ -148,8 +149,6 @@ app.post("/party/api/v1/Fortnite/parties", verifyToken, async (req, res) => {
 
   global.parties[id] = party;
   prewarmFromMeta(party.meta);
-  // Fortnite creates the party as it reaches the lobby, with the playlist it remembers already in the meta.
-  // Without this the match server only switched when that playlist was changed or Ready was pressed.
   res.json(party);
 });
 

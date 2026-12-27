@@ -16,7 +16,7 @@ export function purchaseSeason1Item(profiles,entry,quantity){
  if(owned.has(grants[0].templateId.toLowerCase()))throw Error('You already own this item');
  const items=[];
  for(const grant of grants){const key=grant.templateId.toLowerCase();if(owned.has(key))continue;owned.add(key);items.push({id:randomUUID(),item:{templateId:grant.templateId,quantity:1,attributes:{item_seen:false,variants:[]}}});}
- if(!debitShopWallet(profiles.common_core,price).ok)throw Error('Not enough V-Bucks');
+ if(!debitShopWallet(profiles.common_core,price,true).ok)throw Error('Not enough V-Bucks');
  profiles.athena.items??={};for(const {id,item} of items)profiles.athena.items[id]=item;
  for(const p of [profiles.athena,profiles.common_core]){p.rvn=(p.rvn||0)+1;p.commandRevision=(p.commandRevision||0)+1;p.updated=new Date().toISOString();}
  return items.map(({id,item})=>({itemType:item.templateId,itemGuid:id,itemProfile:'athena',quantity:1}));

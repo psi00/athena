@@ -1,8 +1,11 @@
+import { questDelta } from './syndicateSeasonChallenges.js';
 import fs from 'node:fs';
 export const bundleData=JSON.parse(fs.readFileSync(new URL('./syndicateSeason5Bundles.json',import.meta.url)));
 export const season5QuestIds=new Set(bundleData.bundles.flatMap(b=>b.quests.map(q=>('Quest:'+q.id).toLowerCase())));
 const epoch='2018-07-12T00:00:00.000Z';
 export function bundleQuestComplete(definition,attributes){
+ // The client displays seven bolts, with twenty possible locations.
+ if(definition.id==='Quest_BR_Interact_Floating_Object')return definition.objectives.filter(o=>(Number(attributes['completion_'+o.name])||0)>=o.target).length>=7;
  if(definition.id==='Quest_BR_Interact_FORTNITE')return definition.objectives.filter(o=>(Number(attributes['completion_'+o.name])||0)>=o.target).length>=8;
  return definition.objectives.length>0 && definition.objectives.every(o=>attributes['completion_'+o.name]>=o.target);
 }
@@ -85,13 +88,14 @@ export function progressSeason5Bundles(profile,event){
   const d=bundleData.bundles.flatMap(b=>b.quests).find(q=>('Quest:'+q.id).toLowerCase()===item.templateId.toLowerCase());
   for(const o of d.objectives){
    const key='completion_'+o.name,old=Number(item.attributes[key])||0;let next=old;
-   if(event.kind==='quest'&&event.quest?.toLowerCase()===d.id.toLowerCase()&&event.objective?.toLowerCase()===o.name&&Number.isSafeInteger(event.count)&&event.count>=0)next=Math.max(old,event.count);
+   next+=questDelta(event,d.id,o.name,old);
    if(event.kind==='match'){
     if(o.name==='battlepass_athena_play_matches')next++;
     if(o.name==='battlepass_athena_outlive_players')next+=Math.max(0,Math.min(100,(Number(event.players)||0)-(Number(event.place)||100)));
    }
    if(event.kind==='win'&&o.name==='battlepass_athena_win_match')next++;
    item.attributes[key]=Math.min(o.target,next);
+   if(item.attributes[key]!==old)item.attributes.last_state_change_time=new Date().toISOString();
   }
   if(bundleQuestComplete(d,item.attributes))item.attributes.quest_state='Completed';
  }

@@ -9,8 +9,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {REDEEM_ONLY} from './syndicateRedeemItems.js';
-import {DEFAULT_ITEM} from './syndicateSeasonState.js';
-import {UNRELEASED_UMBRELLA} from './syndicateVictoryRewards.js';
 
 const folder = fileURLToPath(new URL('../../../Runtime/Server/cosmetics/', import.meta.url));
 const bundledFile = fileURLToPath(new URL('../local/Cosmetics/all-cosmetics.json', import.meta.url));
@@ -124,11 +122,6 @@ function withholdStyles(item, keep) {
   }
   return changed;
 }
-// Not real Battle Royale cosmetics: NPC/henchman outfits and their emotes, the Creative mannequin, placeholders and
-// test/dev items some builds export. Unlock all never adds them, and takes back any an older version added.
-export const JUNK_ITEM = /:(?:[a-z]+_)?npc_|_npc(?:_|$)|placeholder|mannequin|_(?:test|debug|dev|tbd|dummy|proto)(?:_|$)|^[a-z]+:(?:cid|bid|eid|pickaxe_id|glider_id)_(?:test|debug|dev|tbd|random|null|dummy|proto)/i;
-// Save the World cosmetics (hero backpacks, STW loading screens and music): only with the "Save the World skins" option.
-export const STW_ITEM = /:(?:bid_stwhero|lsid_stw|musicpack_\w*stw)/i;
 // Items only a redeem code gives (syndicateRedeem.js) are skipped, and taken back if an older Unlock all added
 // them, unless this player redeemed them (`redeemed`: lower-case template ids).
 export function applyUnlockAll(profile, season, purchases = {}, redeemed = new Set()) {
@@ -137,19 +130,12 @@ export function applyUnlockAll(profile, season, purchases = {}, redeemed = new S
   let removed = 0;
   for (const [key, item] of Object.entries(profile.items)) {
     const id = String(item?.templateId || '').toLowerCase();
-    if (item?.attributes?.tilted_unlock_all !== true) continue;
-    const full = String(item?.templateId || '');
-    if ((REDEEM_ONLY.has(id) && !redeemed.has(id)) || JUNK_ITEM.test(full) || (!a.tilted_stw_skins && STW_ITEM.test(full))) { delete profile.items[key]; removed++; unequip(profile, key, id); }
+    if (item?.attributes?.tilted_unlock_all === true && REDEEM_ONLY.has(id) && !redeemed.has(id)) { delete profile.items[key]; removed++; unequip(profile, key, id); }
   }
   const owned = new Set(Object.values(profile.items).map(i => String(i.templateId || '').toLowerCase()));
   let added = 0;
   for (const id of cosmeticsFor(season)) {
     const lower = id.toLowerCase(); if (owned.has(lower) || (REDEEM_ONLY.has(lower) && !redeemed.has(lower))) continue;
-    // Items the launcher's "Remove default outfits" / "Remove unreleased win umbrellas" strip right after: adding
-    // them here changed the profile on every QueryProfile (add, then strip), so the locker reloaded every few
-    // seconds and jumped back to the top of the list.
-    if (JUNK_ITEM.test(id) || (!a.tilted_stw_skins && STW_ITEM.test(id))) continue;
-    if ((a.tilted_hide_defaults && DEFAULT_ITEM.test(id)) || (a.tilted_hide_win_umbrellas && UNRELEASED_UMBRELLA.test(id))) continue;
     let key = 'tilted_unlockall_' + lower; while (profile.items[key]) key += '_';
     profile.items[key] = {templateId: id, quantity: 1, attributes: {item_seen: true, level: 1, xp: 0, variants: [], favorite: false, tilted_unlock_all: true}};
     owned.add(lower); added++;

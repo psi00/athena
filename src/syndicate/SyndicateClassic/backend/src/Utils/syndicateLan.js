@@ -12,11 +12,12 @@ const playlists=require('../../Matchmaker/playlists.cjs');
 const teamFill=require('../../Matchmaker/fill.cjs');
 const {isReady}=require('../../Matchmaker/readiness.cjs');
 const runtime=fileURLToPath(new URL('../../../Runtime/Server/',import.meta.url));
+const network=require('../../Matchmaker/snowNetwork.cjs');
 const lan=path.join(runtime,'lan');
 fs.mkdirSync(lan,{recursive:true});
 function read(file,fallback){try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return fallback;}}
 function write(file,value){fs.writeFileSync(file+'.tmp',JSON.stringify(value));fs.renameSync(file+'.tmp',file);}
-export function remoteHost(){const h=read(path.join(runtime,'remote-host.json'),{}).host||'';return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(h)?h:'';}
+export function remoteHost(){const h=network.host(runtime);return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(h)?h:'';}
 const peersFile=path.join(lan,'peers.json'),leasesFile=path.join(lan,'leases.json');
 const peers=read(peersFile,{}),leases=read(leasesFile,{});
 export function validateGuest(body){
@@ -58,7 +59,7 @@ export async function pullRemoteRewards(award){
   try{
    const events=await request(lease.host,'/events',{username:lease.username,key:lease.key});
    for(const event of events){
-    if(!/^\{[0-9a-f-]{36}\}$/i.test(event.id)||!['kill','win','survival','match','quest','quest_delta','xp'].includes(event.kind))continue;
+    if(!/^\{[0-9a-f-]{36}\}$/i.test(event.id)||!['kill','win','survival','match','quest','quest_delta','stats','xp'].includes(event.kind))continue;
     await award(lease.accountId,event);
     await request(lease.host,'/ack',{username:lease.username,key:lease.key,id:event.id});
    }
@@ -72,7 +73,16 @@ export function routeGuestReward(event){
  return true;
 }
 export function startLanBridge(localUsernameExists){
- const app=express();app.use(directGuard);app.use(express.json({limit:'32mb'}));
+ const config=network.settings();
+ // Saved guests and solo players do not host LAN traffic. Keep loopback 3552 free for Lawin.
+ if(config && config.mode!=='host')return;
+ const app=express();
+ if(config)app.use((req,res,next)=>{
+   const ip=req.socket.remoteAddress;
+   if(ip==='127.0.0.1'||(config.mode==='host'&&ip===config.peer))return next();
+   res.sendStatus(403);
+ });
+ app.use(directGuard);app.use(express.json({limit:'32mb'}));
  app.post('/travel',handleTravel);
  app.get('/status',(_,res)=>{const state=read(path.join(runtime,'server.json'),{});res.json({protocol:4,channel:"public",build:playlists.selectedBuild(),playlistSelection:true,accountTransfer:true,ready:!remoteHost()&&isReady(),mode:['solo','duo','squad','50v50'].includes(state.Mode)?state.Mode:'solo'});});
  app.post('/register',async(req,res)=>{
@@ -83,7 +93,9 @@ export function startLanBridge(localUsernameExists){
    if(!old&&Object.keys(peers).length>=100)return res.status(409).send('Host guest limit reached.');
    const dir=path.join(runtime,'locker');fs.mkdirSync(dir,{recursive:true});const name=Buffer.from(p.username).toString('hex');
    const file=path.join(dir,name+'.loadout');fs.writeFileSync(file+'.tmp',Object.entries(p.loadout).map(([k,v])=>`${k}=${v}`).join('\n'));fs.renameSync(file+'.tmp',file);
-   if(p.loadout.character)fs.writeFileSync(path.join(dir,name+'.txt'),p.loadout.character);
+   const text=path.join(dir,name+'.txt');
+   fs.writeFileSync(text+'.tmp',/^CID_[a-z0-9_]+$/i.test(p.loadout.character)?p.loadout.character:'DEFAULT');
+   fs.renameSync(text+'.tmp',text);
    peers[p.username]={key:p.key};write(peersFile,peers);res.json({ok:true});
   }catch(error){res.status(400).send(error.message);}
  });
@@ -98,5 +110,5 @@ export function startLanBridge(localUsernameExists){
  app.post('/playlist/release/:id',(req,res)=>{playlists.release(req.params.id,req.body?.played===true);res.json({ok:true});});
  app.post('/events',authenticated,(req,res)=>{const names=fs.existsSync(req.rewardDir)?fs.readdirSync(req.rewardDir):[];res.json(names.filter(n=>/^\{[0-9a-f-]{36}\}\.json$/i.test(n)).slice(0,100).map(n=>read(path.join(req.rewardDir,n),null)).filter(Boolean));});
  app.post('/ack',authenticated,(req,res)=>{if(!/^\{[0-9a-f-]{36}\}$/i.test(req.body.id))return res.status(400).end();fs.rmSync(path.join(req.rewardDir,req.body.id+'.json'),{force:true});res.json({ok:true});});
- const server=app.listen(3552,'0.0.0.0');server.on('error',e=>console.error('[Syndicate LAN] bridge unavailable:',e.code));return server;
+ const server=app.listen(3552,config?(config.mode==='host'?config.local:'127.0.0.1'):'0.0.0.0');server.on('error',e=>console.error('[Syndicate LAN] bridge unavailable:',e.code));return server;
 }

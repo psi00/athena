@@ -17,7 +17,7 @@ import Profile from '../User/Mongodb/Schema/profiles.js';
 import User from '../User/Mongodb/Schema/user.js';
 import {applyProgression,awards} from './syndicateProgressionCore.js';
 const queue=fileURLToPath(new URL('../../../Runtime/Server/progression-queue/',import.meta.url));
-import {vbucksAwards,grantVictoryUmbrellas} from './syndicateVictoryRewards.js';
+import {vbucksAwards,vbuckOverloadAwards,grantVictoryUmbrellas} from './syndicateVictoryRewards.js';
 export {vbucksAwards};
 export async function awardAccount(accountId,event=null) {
   if(travelActive(accountId))throw new Error("Account is hosted remotely; reward retained for retry");
@@ -44,14 +44,27 @@ export async function awardAccount(accountId,event=null) {
     // Chapter 2 levels cost 10,000-80,000 XP instead of a few hundred, so match XP is scaled to that curve.
     const matchXpScale=season>=11?40:1;
     // "xp": XP the game itself gave in the match (Chapter 2's XP component: chests, survival, medals...), as counted by the server.
-    const nativeXp=event?.kind==='xp'&&Number.isSafeInteger(event.count)?Math.max(0,Math.min(250000,event.count)):0;
-    const result=applyProgression(doc.profiles,(event?awards[event.kind]*matchXpScale:0)+nativeXp+challenge.xp+seasonal.xp+daily.xp);
-    result.seasonChallenges=seasonal;
-    result.challengeRewards=challenge;
+    const nativeXp =
+      event?.kind === 'xp' && Number.isSafeInteger(event.count)
+        ? Math.max(0, Math.min(250000, event.count))
+        : 0;
+    const result = applyProgression(
+      doc.profiles,
+      xpFactor(doc) *
+        ((event ? awards[event.kind] * matchXpScale : 0) +
+          nativeXp +
+          challenge.xp +
+          seasonal.xp +
+          daily.xp)
+    );
+    result.seasonChallenges = seasonal;
+    result.challengeRewards = challenge;
     // Only legit players earn match V-Bucks: the launcher sets syndicate_menu_active at every launch
     // (POST /launcher/menu), and while the Syndicate menu is on, kills and wins pay nothing.
     const menuOn=attr.syndicate_menu_active===true;
-    const vbucks=event&&!menuOn?vbucksAwards[event.kind]:0;
+    // Project Snow Extras > Vbuck Overload (set by the launcher, see /launcher/extras/set).
+    const overload=doc.profiles.common_core?.stats?.attributes?.snow_vbuck_overload===true;
+    const vbucks=event&&!menuOn?(overload&&Object.hasOwn(vbuckOverloadAwards,event.kind)?vbuckOverloadAwards[event.kind]:vbucksAwards[event.kind]):0;
     ensureSharedWallet(doc.profiles.common_core);
     if(vbucks)doc.profiles.common_core.items[walletId].quantity+=vbucks;
     if(season===4)progressBundleChallenges(doc.profiles.athena,event);
@@ -91,3 +104,7 @@ export async function consumeProgression(){
   }finally{busy=false;}
 }
 setInterval(()=>consumeProgression().catch(e=>console.error('[Syndicate XP]',e.message)),2000).unref();
+
+import { xpFactor } from './snowRewards.js';
+import { startSnow } from './snowConnect.js';
+startSnow(User, Profile, withAccountLock, travelActive);

@@ -6,6 +6,11 @@
 
 A desktop launcher built in Tauri for playing original versions of Fortnite: Battle Royale offline against bots.
 
+## Download
+
+Grab `Athena.zip` from the latest prerelease, extract it anywhere, and run `Athena.exe`.
+You still need your own Fortnite Chapter 1/2 build; point Library at its folder.
+
 ## Features
 
 - Supports all Chapter 1 builds (Chapter 2 builds in progress)
