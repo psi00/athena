@@ -477,6 +477,20 @@ static void SyndicatePlayerChangeLog(AFortPlayerControllerAthena* PC){
         auto& Now=GetFromOffset<const UObject*[6]>(State,O);
         for(int I=0;I<2;++I)if(Now[I]!=L.Parts[I]){printf("[SyndicateDiag] player %s part is now %s\n",I?"body":"head",SyndicateObjectNameSafe(Now[I]).c_str());L.Parts[I]=Now[I];}}}
 }
+// Iron Man's gauntlets (Chapter 2 Season 4) carry a character part of their own. Taking them out or putting them away
+// makes the game rebuild the body with the default skin's parts, while the player state keeps the selected ones. True
+// once, shortly after such a swap, when the rebuild is done.
+static bool SyndicateGauntletsSwapped(AFortPlayerControllerAthena* PC,AFortPlayerPawnAthena* Pawn,ULONGLONG Now){
+    if(VersionInfo.FortniteVersion<14.f || VersionInfo.FortniteVersion>=15.f)return false;
+    struct Seen{bool Held=false;ULONGLONG Due=0;};
+    static std::unordered_map<AFortPlayerControllerAthena*,Seen> Last;static UWorld* LastWorld=nullptr;
+    if(LastWorld!=UWorld::GetWorld()){LastWorld=UWorld::GetWorld();Last.clear();}
+    auto& L=Last[PC];auto Weapon=(AFortWeapon*)Pawn->CurrentWeapon;auto Data=Weapon?(UObject*)Weapon->WeaponData:nullptr;
+    const bool Held=Data && std::string(Data->Name.ToString().c_str()).find("Tomato_Repulsor")!=std::string::npos;
+    if(Held!=L.Held){L.Held=Held;L.Due=Now+600;}
+    if(!L.Due || Now<L.Due)return false;
+    L.Due=0;return true;
+}
 void SyndicateOutfitWatchdog(){
     static ULONGLONG Next=0;auto Now=GetTickCount64();if(Now<Next)return;Next=Now+300;
     auto World=UWorld::GetWorld();auto Net=World?(UNetDriver*)World->NetDriver:nullptr;if(!Net)return;
@@ -488,6 +502,12 @@ void SyndicateOutfitWatchdog(){
         if(R.Off==uint32(-1)||Now<R.Next)continue;
         auto Pawn=(AFortPlayerPawnAthena*)PC->MyFortPawn;if(!Pawn||Pawn->bActorIsBeingDestroyed)continue;
         auto& Current=GetFromOffset<const UObject*[6]>(State,R.Off);
+        if(SyndicateGauntletsSwapped(PC,Pawn,Now) && R.Parts[0]){
+            // The parts on the player state are still right, so nothing would be sent to players. Empty the head for
+            // one pass: putting it back below makes every client rebuild the whole outfit.
+            Current[0]=nullptr;State->ForceNetUpdate();R.Next=Now+300;
+            printf("[SyndicateLocker] gauntlets swapped; sending the selected outfit again\n");continue;
+        }
         bool Changed=false;for(int I=0;I<6;++I)if(R.Parts[I]&&Current[I]!=R.Parts[I])Changed=true;
         if(!Changed)continue;
         R.Next=Now+800;
