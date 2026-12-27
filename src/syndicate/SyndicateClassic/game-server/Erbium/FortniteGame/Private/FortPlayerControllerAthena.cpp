@@ -447,6 +447,20 @@ void SyndicateLeanTick(){
         else{T.Health=SyndicateVitalGet(Pawn,"Health");T.Shield=SyndicateVitalGet(Pawn,"CurrentShield");}
     }
 }
+// Iron Man's gauntlets (Chapter 2 Season 4) carry a character part of their own. Taking them out or putting them away
+// makes the game rebuild the body with the default skin's parts, while the player state keeps the selected ones. True
+// once, shortly after such a swap, when the rebuild is done.
+static bool SyndicateGauntletsSwapped(AFortPlayerControllerAthena* PC,AFortPlayerPawnAthena* Pawn,ULONGLONG Now){
+    if(VersionInfo.FortniteVersion<14.f || VersionInfo.FortniteVersion>=15.f)return false;
+    struct Seen{bool Held=false;ULONGLONG Due=0;};
+    static std::unordered_map<AFortPlayerControllerAthena*,Seen> Last;static UWorld* LastWorld=nullptr;
+    if(LastWorld!=UWorld::GetWorld()){LastWorld=UWorld::GetWorld();Last.clear();}
+    auto& L=Last[PC];auto Weapon=(AFortWeapon*)Pawn->CurrentWeapon;auto Data=Weapon?(UObject*)Weapon->WeaponData:nullptr;
+    const bool Held=Data && std::string(Data->Name.ToString().c_str()).find("Tomato_Repulsor")!=std::string::npos;
+    if(Held!=L.Held){L.Held=Held;L.Due=Now+600;}
+    if(!L.Due || Now<L.Due)return false;
+    L.Due=0;return true;
+}
 // The name of an object read from a field whose layout differs per season, or "?" when the pointer is not a live object.
 // On 6.20 PlayerState.CharacterParts is not a plain array of parts: its first slots held 0x37 and naming it crashed
 // the match server a few seconds after a player landed. Memory is checked first (the crash reporter kills the server
@@ -476,20 +490,6 @@ static void SyndicatePlayerChangeLog(AFortPlayerControllerAthena* PC){
         if(O!=uint32(-1)){
         auto& Now=GetFromOffset<const UObject*[6]>(State,O);
         for(int I=0;I<2;++I)if(Now[I]!=L.Parts[I]){printf("[SyndicateDiag] player %s part is now %s\n",I?"body":"head",SyndicateObjectNameSafe(Now[I]).c_str());L.Parts[I]=Now[I];}}}
-}
-// Iron Man's gauntlets (Chapter 2 Season 4) carry a character part of their own. Taking them out or putting them away
-// makes the game rebuild the body with the default skin's parts, while the player state keeps the selected ones. True
-// once, shortly after such a swap, when the rebuild is done.
-static bool SyndicateGauntletsSwapped(AFortPlayerControllerAthena* PC,AFortPlayerPawnAthena* Pawn,ULONGLONG Now){
-    if(VersionInfo.FortniteVersion<14.f || VersionInfo.FortniteVersion>=15.f)return false;
-    struct Seen{bool Held=false;ULONGLONG Due=0;};
-    static std::unordered_map<AFortPlayerControllerAthena*,Seen> Last;static UWorld* LastWorld=nullptr;
-    if(LastWorld!=UWorld::GetWorld()){LastWorld=UWorld::GetWorld();Last.clear();}
-    auto& L=Last[PC];auto Weapon=(AFortWeapon*)Pawn->CurrentWeapon;auto Data=Weapon?(UObject*)Weapon->WeaponData:nullptr;
-    const bool Held=Data && std::string(Data->Name.ToString().c_str()).find("Tomato_Repulsor")!=std::string::npos;
-    if(Held!=L.Held){L.Held=Held;L.Due=Now+600;}
-    if(!L.Due || Now<L.Due)return false;
-    L.Due=0;return true;
 }
 void SyndicateOutfitWatchdog(){
     static ULONGLONG Next=0;auto Now=GetTickCount64();if(Now<Next)return;Next=Now+300;
