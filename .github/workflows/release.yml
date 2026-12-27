@@ -47,6 +47,14 @@ jobs:
           ATHENA_BUILD_NUMBER: ${{ github.run_number }}
         run: cargo build --release --locked
 
+      - name: Restore Cobalt NuGet packages
+        run: |
+          $pkg = Join-Path $env:RUNNER_TEMP 'detours.4.0.1.zip'
+          Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/detours/4.0.1/detours.4.0.1.nupkg' -OutFile $pkg -UseBasicParsing
+          $dest = 'src/cobalt/packages/Detours.4.0.1'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $pkg -DestinationPath $dest -Force
+
       - name: Build DLLs
         run: |
           $root = (Get-Location).Path
