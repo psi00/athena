@@ -477,8 +477,10 @@ static void SyndicatePlayerChangeLog(AFortPlayerControllerAthena* PC){
         auto& Now=GetFromOffset<const UObject*[6]>(State,O);
         for(int I=0;I<2;++I)if(Now[I]!=L.Parts[I]){printf("[SyndicateDiag] player %s part is now %s\n",I?"body":"head",SyndicateObjectNameSafe(Now[I]).c_str());L.Parts[I]=Now[I];}}}
 }
+void SyndicateFinishBrokenBuildings();
 void SyndicateOutfitWatchdog(){
     static ULONGLONG Next=0;auto Now=GetTickCount64();if(Now<Next)return;Next=Now+300;
+    SyndicateFinishBrokenBuildings();
     auto World=UWorld::GetWorld();auto Net=World?(UNetDriver*)World->NetDriver:nullptr;if(!Net)return;
     for(auto Conn:Net->ClientConnections){
         auto PC=Conn?(AFortPlayerControllerAthena*)Conn->PlayerController:nullptr;if(!PC)continue;

@@ -100,6 +100,7 @@ template<class Key> bool GuardedActivation(UAbilitySystemComponent* Component, F
 }
 
 uint64_t InternalTryActivateAbility_ = 0;
+void SyndicateLogPlayerAbility(UObject* Owner, UObject* Ability, bool Activated);
 void UAbilitySystemComponent::InternalServerTryActivateAbility(UAbilitySystemComponent* AbilitySystemComponent, FGameplayAbilitySpecHandle Handle, bool InputPressed, FPredictionKey* PredictionKey, void* TriggerEventData)
 {
     auto Spec = AbilitySystemComponent->ActivatableAbilities.Items.Search([&](FGameplayAbilitySpec& item)
@@ -113,6 +114,7 @@ void UAbilitySystemComponent::InternalServerTryActivateAbility(UAbilitySystemCom
     // Preserve the input state supplied by the client; event activations can be released.
     Spec->InputPressed = InputPressed;
 
+    UObject* RequestedAbility = Spec->Ability;
     UFortGameplayAbility* InstancedAbility = nullptr;
     auto InternalTryActivateAbility = (bool (*)(UAbilitySystemComponent*, FGameplayAbilitySpecHandle, _Pad_0x10, UFortGameplayAbility**, void*, void*)) InternalTryActivateAbility_;
     auto InternalTryActivateAbilityNew = (bool (*)(UAbilitySystemComponent*, FGameplayAbilitySpecHandle, _Pad_0x18, UFortGameplayAbility**, void*, void*)) InternalTryActivateAbility_;
@@ -127,7 +129,10 @@ void UAbilitySystemComponent::InternalServerTryActivateAbility(UAbilitySystemCom
             Spec->InputPressed = false;
             AbilitySystemComponent->ActivatableAbilities.MarkItemDirty(*Spec);
         }
+        SyndicateLogPlayerAbility(AbilitySystemComponent->GetOwner(), RequestedAbility, false);
     }
+    else
+        SyndicateLogPlayerAbility(AbilitySystemComponent->GetOwner(), RequestedAbility, true);
 }
 
 

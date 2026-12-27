@@ -2,7 +2,9 @@
 #include <string>
 void SyndicateRecordStatText(AActor* PlayerController, long long StatEvent, int32 Count, const std::string& TargetJson, const std::string& SourceJson, const std::string& ContextJson);
 #include "../Public/BuildingSMActor.h"
+#include <unordered_map>
 #include "../../Engine/Public/DataTableFunctionLibrary.h"
+#include "../../Engine/Public/NetDriver.h"
 #include "../Public/FortGameStateAthena.h"
 #include "../Public/FortGameMode.h"
 #include "../Public/FortWeapon.h"
@@ -11,32 +13,6 @@ void SyndicateRecordStatText(AActor* PlayerController, long long StatEvent, int3
 #include "../Public/SyndicateTrapOwners.h"
 #include "../../Erbium/Public/Configuration.h"
 
-
-static bool SyndicateSetBuildingHealth(ABuildingSMActor* Wall, float Value)
-{
-	if (!Wall || Wall->bActorIsBeingDestroyed) return false;
-	auto O = Wall->GetOffset("BuildingAttributeSet");
-	auto Set = O == uint32(-1) ? nullptr : GetFromOffset<UObject*>(Wall, O);
-	auto Type = FindStruct("FortGameplayAttributeData");
-	if (!Set || !Type || !std::isfinite(Value)) return false;
-	auto Prop = Set->GetProperty("Health");
-	auto Off = Set->GetOffset("Health");
-	if (!Prop || Off == uint32(-1)) return false;
-	auto Size = GetFromOffset<uint32>(Prop, Offsets::ElementSize);
-	for (auto Name : { "BaseValue", "CurrentValue", "UnclampedBaseValue", "UnclampedCurrentValue" })
-	{
-		auto F = Type->GetOffset(Name);
-		if (F != uint32(-1) && F + 4 <= Size) memcpy((uint8*)Set + Off + F, &Value, 4);
-	}
-	if (auto Rep = Set->GetFunction("OnRep_Health"))
-	{
-		auto RSize = Rep->GetParamsNamed().Size;
-		if (RSize == 0) Set->ProcessEvent(Rep, nullptr);
-		else { std::vector<uint8> Params(RSize, 0); Set->ProcessEvent(Rep, Params.data()); }
-	}
-	Wall->ForceNetUpdate();
-	return true;
-}
 
 // Map pieces and finished builds are net dormant: a health change or destruction on the server is not
 // sent to players until the piece is woken up.
@@ -55,95 +31,132 @@ static void SyndicatePlayBuildingAnim(ABuildingSMActor* Wall, const char* Name)
 		Wall->Call<void>(Request, uint8(Anim));
 }
 
-static void SyndicateFireBuildingEvent(ABuildingSMActor* Wall, const char* EventName, float Damage, AActor* DamageCauser, AActor* InstigatedBy, __int64 HitInfo, __int64 EffectContext)
+// True for the controller of a connected player. Bots use the same controller class but have no connection.
+static AFortPlayerControllerAthena* SyndicateConnectedPlayer(const UObject* ControllerOrState)
 {
-	auto Event = Wall ? Wall->GetFunction(EventName) : nullptr;
-	if (!Event) return;
-	auto Params = Event->GetParamsNamed();
-	std::vector<uint8> Data(Params.Size, 0);
-	for (auto& P : Params.NameOffsetMap)
+	auto World = UWorld::GetWorld();
+	auto Net = World ? (UNetDriver*)World->NetDriver : nullptr;
+	if (!Net || !ControllerOrState) return nullptr;
+	for (auto Conn : Net->ClientConnections)
 	{
-		if (P.Offset + P.ElementSize > Data.size()) continue;
-		auto D = Data.data() + P.Offset;
-		if (P.Name == "Damage") memcpy(D, &Damage, (std::min)(P.ElementSize, (uint32)4));
-		else if (P.Name == "DamageCauser") memcpy(D, &DamageCauser, (std::min)(P.ElementSize, (uint32)sizeof(void*)));
-		else if (P.Name == "InstigatedBy") memcpy(D, &InstigatedBy, (std::min)(P.ElementSize, (uint32)sizeof(void*)));
-		else if (P.Name == "HitInfo" && HitInfo) memcpy(D, (const void*)HitInfo, (std::min)(P.ElementSize, (uint32)0x100));
-		else if (P.Name == "EffectContext" && EffectContext) memcpy(D, (const void*)EffectContext, (std::min)(P.ElementSize, (uint32)16));
+		auto PC = Conn ? (AFortPlayerControllerAthena*)Conn->PlayerController : nullptr;
+		if (PC && ((const UObject*)PC == ControllerOrState || (const UObject*)PC->PlayerState == ControllerOrState)) return PC;
 	}
-	Wall->ProcessEvent(Event, Data.data());
+	return nullptr;
+}
+
+// Pieces hit down to zero health. The engine destroys them itself; one that is still standing half a second later is
+// destroyed here, so no zero-health piece keeps blocking players.
+static std::vector<std::pair<TWeakObjectPtr<ABuildingSMActor>, ULONGLONG>> SyndicateBrokenBuildings;
+
+void SyndicateFinishBrokenBuildings()
+{
+	const auto Now = GetTickCount64();
+	for (size_t I = 0; I < SyndicateBrokenBuildings.size();)
+	{
+		if (Now < SyndicateBrokenBuildings[I].second) { ++I; continue; }
+		auto Actor = SyndicateBrokenBuildings[I].first.Get();
+		SyndicateBrokenBuildings.erase(SyndicateBrokenBuildings.begin() + I);
+		if (!Actor || Actor->bActorIsBeingDestroyed || (Actor->HasbDestroyed() && Actor->bDestroyed) || Actor->GetHealth() > 0.f) continue;
+		static int Logged = 0;
+		if (Logged++ < 40) { printf("[Syndicate] building left standing at zero health, destroying %s\n", Actor->Name.ToString().c_str()); fflush(stdout); }
+		SyndicateWakeBuilding(Actor);
+		SyndicatePlayBuildingAnim(Actor, "EBA_Destruction");
+		if (auto Collision = Actor->GetFunction("SetActorEnableCollision")) Actor->Call<void>(Collision, false);
+		if (Actor->HasbDestroyed()) Actor->bDestroyed = true;
+		Actor->K2_DestroyActor();
+	}
+}
+
+// Diagnostics for "nothing breaks" on 13.00+: every ability a connected player asks for, and for a melee weapon what
+// the server itself sees in front of the player. A swing listed here with no "player hit" line after it never became
+// a hit on the server.
+void SyndicateLogPlayerAbility(UObject* Owner, UObject* Ability, bool Activated)
+{
+	if (VersionInfo.FortniteVersion < 13.f) return;
+	auto PC = SyndicateConnectedPlayer(Owner);
+	auto Pawn = PC ? PC->MyFortPawn : nullptr;
+	if (!Pawn || Pawn->bActorIsBeingDestroyed) return;
+	auto Weapon = (AFortWeapon*)Pawn->CurrentWeapon;
+	const bool Melee = Weapon && Weapon->WeaponData && Weapon->WeaponData->IsA(UFortWeaponMeleeItemDefinition::StaticClass());
+	const std::string Name = Ability ? Ability->Name.ToString().c_str() : "null";
+	static std::unordered_map<std::string, int> Logged;
+	if (Logged[Name + (Activated ? "+" : "-") + (Melee ? "m" : "")]++ >= (Melee ? 40 : 5)) return;
+
+	std::string Front;
+	auto Class = Melee ? FindClass("KismetSystemLibrary") : nullptr;
+	auto Library = Class ? Class->GetDefaultObj() : nullptr;
+	auto Trace = Library ? Library->GetFunction("SphereTraceSingle") : nullptr;
+	auto HitStruct = FindStruct("HitResult");
+	const auto ActorOffset = HitStruct ? HitStruct->GetOffset("Actor") : uint32(-1);
+	if (Trace && ActorOffset != uint32(-1))
+	{
+		auto Params = Trace->GetParamsNamed();
+		std::vector<uint8> Data(Params.Size, 0);
+		auto Put = [&](const char* Param, const void* Value, size_t Size) {
+			for (auto& P : Params.NameOffsetMap)
+				if (P.Name == Param && P.ElementSize == Size && P.Offset + Size <= Data.size()) { memcpy(Data.data() + P.Offset, Value, Size); return true; }
+			return false;
+		};
+		auto Start = Pawn->K2_GetActorLocation(), End = Start;
+		auto Rotation = PC->GetControlRotation();
+		const double Yaw = Rotation.Yaw * 0.017453292519943295, Pitch = Rotation.Pitch * 0.017453292519943295;
+		Start.Z += 50.0; End.Z += 50.0;
+		End.X += 300.0 * cos(Pitch) * cos(Yaw); End.Y += 300.0 * cos(Pitch) * sin(Yaw); End.Z += 300.0 * sin(Pitch);
+		UObject* Context = Pawn;
+		const float Radius = 20.f;
+		const uint8 Channel = 0, IgnoreSelf = 1;
+		if (Put("WorldContextObject", &Context, sizeof(Context)) && Put("Start", &Start, FVector::Size()) && Put("End", &End, FVector::Size())
+			&& Put("Radius", &Radius, sizeof(Radius)) && Put("TraceChannel", &Channel, 1) && Put("bIgnoreSelf", &IgnoreSelf, 1))
+		{
+			Library->ProcessEvent(Trace, Data.data());
+			Front = " front=nothing";
+			bool Hit = false;
+			for (auto& P : Params.NameOffsetMap) if (P.Name == "ReturnValue") Hit = Data[P.Offset] != 0;
+			for (auto& P : Params.NameOffsetMap)
+				if (Hit && P.Name == "OutHit" && ActorOffset + sizeof(TWeakObjectPtr<AActor>) <= P.ElementSize)
+				{
+					TWeakObjectPtr<AActor> Seen;
+					memcpy(&Seen, Data.data() + P.Offset + ActorOffset, sizeof(Seen));
+					auto Actor = Seen.Get();
+					Front = std::string(" front=") + (Actor ? Actor->Name.ToString().c_str() : "?");
+					if (Actor && Actor->IsA<ABuildingSMActor>()) Front += " health=" + std::to_string(int(((ABuildingSMActor*)Actor)->GetHealth()));
+				}
+		}
+	}
+	printf("[Syndicate] player ability %s %s weapon=%s%s\n", Name.c_str(), Activated ? "started" : "refused",
+		Weapon ? Weapon->Class->Name.ToString().c_str() : "none", Front.c_str());
+	fflush(stdout);
 }
 
 void ABuildingSMActor::OnDamageServer(ABuildingSMActor* Actor, float Damage, FGameplayTagContainer DamageTags, FVector Momentum, __int64 HitInfo, AActor* InstigatedBy, AActor* DamageCauser, __int64 EffectContext)
 {
-	if (VersionInfo.FortniteVersion >= 13.f)
+	const bool NewDamage = VersionInfo.FortniteVersion >= 13.f;
+	const bool FromPlayer = NewDamage && SyndicateConnectedPlayer(InstigatedBy);
+	if (NewDamage && Actor && Damage > 0.f)
 	{
-		static int Logged = 0;
-		if (Logged++ < 200)
+		static int PlayerLogs = 0, OtherLogs = 0;
+		if (FromPlayer ? PlayerLogs++ < 300 : OtherLogs++ < 40)
 		{
-			char L[320];
-			snprintf(L, sizeof(L), "[Syndicate] OnDamageServer actor=%s cls=%s dmg=%.1f h0=%.0f placed=%d canDmg=%d inst=%s causer=%s\n",
-				Actor ? Actor->Name.ToString().c_str() : "null",
-				Actor && Actor->Class ? Actor->Class->Name.ToString().c_str() : "?",
-				Damage,
-				Actor ? Actor->GetHealth() : -1.f,
-				Actor && Actor->HasbPlayerPlaced() ? int(Actor->bPlayerPlaced) : -1,
-				Actor && Actor->HasbCanBeDamaged() ? int(Actor->bCanBeDamaged) : -1,
-				InstigatedBy ? InstigatedBy->Class->Name.ToString().c_str() : "null",
+			printf("[Syndicate] %s hit %s cls=%s dmg=%.1f health=%.0f/%.0f placed=%d canDmg=%d causer=%s\n",
+				FromPlayer ? "player" : "other",
+				Actor->Name.ToString().c_str(),
+				Actor->Class ? Actor->Class->Name.ToString().c_str() : "?",
+				Damage, Actor->GetHealth(), Actor->GetMaxHealth(),
+				Actor->HasbPlayerPlaced() ? int(Actor->bPlayerPlaced) : -1,
+				Actor->HasbCanBeDamaged() ? int(Actor->bCanBeDamaged) : -1,
 				DamageCauser ? DamageCauser->Class->Name.ToString().c_str() : "null");
-			printf("%s", L); fflush(stdout);
+			fflush(stdout);
 		}
 	}
-	const float HealthBeforeOG = (Actor && !Actor->bActorIsBeingDestroyed) ? Actor->GetHealth() : -1.f;
-	auto FinishDestroy = [&]() {
-		if (!Actor || Actor->bActorIsBeingDestroyed) return;
-		// No invisible zero-health collision left behind for the next hit.
-		if (auto Collision = Actor->GetFunction("SetActorEnableCollision")) Actor->Call<void>(Collision, false);
-		if (Actor->HasbDestroyed()) Actor->bDestroyed = true;
-		Actor->K2_DestroyActor();
-	};
+	// On 13.00+ the engine has already taken the damage off the health when it calls this, so the health must not be
+	// lowered again here: that made every hit count twice.
 	auto ForwardOG = [&]() {
-		if (VersionInfo.FortniteVersion >= 13.f && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f)
+		if (NewDamage && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f)
 			SyndicateWakeBuilding(Actor);
 		OnDamageServerOG(Actor, Damage, DamageTags, Momentum, HitInfo, InstigatedBy, DamageCauser, EffectContext);
-		if (VersionInfo.FortniteVersion >= 13.f && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f && HealthBeforeOG > 1.f)
-		{
-			const float After = Actor->GetHealth();
-			if (std::isfinite(After) && After >= HealthBeforeOG - .01f)
-			{
-				bool CanDamage = true;
-				if (auto Prop = Actor->GetProperty("bCanBeDamaged"))
-				{
-					auto O = Actor->GetOffset("bCanBeDamaged");
-					if (O != uint32(-1) && !(GetFromOffset<uint8>(Actor, O) & Prop->GetFieldMask())) CanDamage = false;
-				}
-				if (!CanDamage)
-				{
-					static int RefusedLogs = 0;
-					if (RefusedLogs++ < 20) { printf("[Syndicate] OnDamageServer: %s cannot be damaged\n", Actor->Name.ToString().c_str()); fflush(stdout); }
-				}
-				else
-				{
-					const float Next = (std::max)(0.f, HealthBeforeOG - Damage);
-					static int FallbackLogs = 0;
-					if (FallbackLogs++ < 20) { printf("[Syndicate] OnDamageServer health fallback %.0f -> %.0f (dmg %.1f)\n", HealthBeforeOG, Next, Damage); fflush(stdout); }
-					if (!SyndicateSetBuildingHealth(Actor, Next))
-					{
-						static int FailLogs = 0;
-						if (FailLogs++ < 20) { printf("[Syndicate] OnDamageServer health fallback failed on %s\n", Actor->Name.ToString().c_str()); fflush(stdout); }
-					}
-					else if (Next > 0.f)
-						SyndicatePlayBuildingAnim(Actor, "EBA_Breaking");
-					else
-					{
-						SyndicatePlayBuildingAnim(Actor, "EBA_Destruction");
-						if (!Actor->HasbDestroyed() || !Actor->bDestroyed)
-							SyndicateFireBuildingEvent(Actor, "OnDeathServer", Damage, DamageCauser, InstigatedBy, HitInfo, EffectContext);
-						FinishDestroy();
-					}
-				}
-			}
-		}
+		if (NewDamage && Actor && !Actor->bActorIsBeingDestroyed && Damage > 0.f && Actor->GetHealth() <= 0.f)
+			SyndicateBrokenBuildings.emplace_back(TWeakObjectPtr<ABuildingSMActor>(Actor), GetTickCount64() + 500);
 	};
 	// UWorld::GetWorld() goes through Engine->GameViewport, which is transiently null while the map
 	// switches (client presses Play / travel). Damage events can still fire during that teardown and
