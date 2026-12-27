@@ -609,10 +609,10 @@ namespace UC
 
 		inline void Clear(int32 Size = ElementSize)
 		{
-			NumElements = 0;
-
 			if (Data)
 				memset((PBYTE)Data, 0, NumElements * Size);
+
+			NumElements = 0;
 		}
 
 	public:

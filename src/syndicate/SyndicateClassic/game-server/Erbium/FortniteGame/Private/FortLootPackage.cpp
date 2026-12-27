@@ -420,6 +420,7 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 
 	auto LootPackage = PickWeighted(LPGroups, [](float Total)
 		{ return ((float)rand() / 32767.f) * Total; });
+	LPGroups.Free(); // LootPackage points into the loot table, not into this list
 	if (!LootPackage)
 		return;
 
@@ -545,7 +546,7 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 					if (Interface3)
 					{
 						auto GetOwnedGameplayTags = (void(*)(IGameplayTagAssetInterface*, FGameplayTagContainer*))Interface3->Vft[0x2];
-						GetOwnedGameplayTags(Interface3, &WeaponTags);
+						GetOwnedGameplayTags(Interface3, &SourceTags);
 						//Interface->GetOwnedGameplayTags(&TargetTags);
 					}
 
@@ -582,9 +583,11 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 	}
 
 	bool found = false;
-	bool foundAmmo = false;
-	for (auto& LootDrop : LootDrops)
+	// Only look at the drops that existed before this one: Add below can move the array.
+	const int ExistingDrops = LootDrops.Num();
+	for (int DropIndex = 0; DropIndex < ExistingDrops; DropIndex++)
 	{
+		auto LootDrop = LootDrops[DropIndex];
 		if (/*(!AmmoDef || AmmoDef->DropCount) && */LootDrop->ItemDefinition == ItemDefinition && LootDrop->Count < ItemDefinition->GetMaxStackSize())
 		{
 			LootDrop->Count += LootPackage->Count;
@@ -618,16 +621,17 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 
 			//if (Inventory::GetQuickbar(LootDrop.ItemDefinition) == EFortQuickBars::Secondary)
 			free(AmmoEntry);
-			foundAmmo = true;
+			AmmoEntry = nullptr; // merged; the next drops must not read it again
 		}
 	}
 
 	if (!found && LootPackage->Count > 0)
 		LootDrops.Add(AFortInventory::MakeItemEntry(ItemDefinition, LootPackage->Count, ItemDefinition->IsA(UFortWorldItemDefinition::StaticClass()) ? std::clamp(GetLevel(ItemDefinition->LootLevelData), ItemDefinition->MinLevel, ItemDefinition->MaxLevel > 0 ? ItemDefinition->MaxLevel : 99999) : 0));
 
-	if (!foundAmmo && AmmoEntry && LootPackage->Count > 0)
+	if (AmmoEntry && LootPackage->Count > 0)
 		LootDrops.Add(AmmoEntry);
-	LPGroups.Free();
+	else if (AmmoEntry)
+		free(AmmoEntry);
 }
 
 void UFortLootPackage::ChooseLootForContainer(TArray<FFortItemEntry*>& LootDrops, FName TierGroup, int LootTier, int WorldLevel, ABuildingContainer* Container)
@@ -640,6 +644,7 @@ void UFortLootPackage::ChooseLootForContainer(TArray<FFortItemEntry*>& LootDrops
 
 	auto LootTierData = PickWeighted(TierDataGroups, [](float Total)
 		{ return ((float)rand() / 32767.f) * Total; });
+	TierDataGroups.Free();
 
 	if (!LootTierData)
 		return;
@@ -761,7 +766,6 @@ void UFortLootPackage::ChooseLootForContainer(TArray<FFortItemEntry*>& LootDrops
 		SpawnedItems += NumMap[CurrentCategory];
 		CurrentCategory++;
 	}
-	TierDataGroups.Free();
 }
 
 
@@ -876,6 +880,7 @@ bool UFortLootPackage::SpawnLootHook(ABuildingContainer* Container)
 		AFortInventory::SpawnPickup(Container, *LootDrop);
 		free(LootDrop);
 	}
+	LootDrops.Free();
 
 	Container->bAlreadySearched = true;
 	Container->OnRep_bAlreadySearched();
@@ -890,7 +895,7 @@ bool UFortLootPackage::SpawnLootHook(ABuildingContainer* Container)
 
 void UFortLootPackage::SpawnLoot(FName& TierGroup, FVector Loc)
 {
-	auto& RealTierGroup = TierGroup;
+	auto RealTierGroup = TierGroup;
 
 	auto GameMode = ((AFortGameMode*)UWorld::GetWorld()->AuthorityGameMode);
 	if (GameMode->HasRedirectAthenaLootTierGroups())
@@ -926,6 +931,7 @@ void UFortLootPackage::SpawnLoot(FName& TierGroup, FVector Loc)
 		AFortInventory::SpawnPickup(Loc, *LootDrop);
 		free(LootDrop);
 	}
+	LootDrops.Free();
 }
 
 
