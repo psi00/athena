@@ -386,19 +386,19 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
-      if (request.method === 'POST' && url.pathname === '/error') return errorReport(request, env);
-      if (request.method === 'POST' && url.pathname === '/report') return matchFeed(request, env);
+      if (request.method === 'POST' && url.pathname === '/error') return await errorReport(request, env);
+      if (request.method === 'POST' && url.pathname === '/report') return await matchFeed(request, env);
       if (!env.DB) return new Response('Add the D1 binding DB first.', { status: 500 });
       await schema(env);
-      if (request.method === 'POST' && url.pathname === '/interactions') return interactions(request, env);
-      if (request.method === 'POST' && url.pathname === '/redeem') return redeem(request, env);
-      if (request.method === 'POST' && url.pathname === '/redeem/release') return release(request, env);
-      if (request.method === 'GET' && url.pathname === '/setup') return setup(url, env);
-      if (request.method === 'GET' && url.pathname === '/tester/start') return testerStart(url, env);
-      if (request.method === 'GET' && url.pathname === '/tester/callback') return testerCallback(url, env);
-      if (request.method === 'POST' && url.pathname === '/tester/poll') return testerPoll(request, env);
-      if (request.method === 'POST' && url.pathname === '/tester/check') return testerCheck(request, env);
-      if (request.method === 'POST' && url.pathname === '/tester/publish') return testerPublish(request, env);
+      if (request.method === 'POST' && url.pathname === '/interactions') return await interactions(request, env);
+      if (request.method === 'POST' && url.pathname === '/redeem') return await redeem(request, env);
+      if (request.method === 'POST' && url.pathname === '/redeem/release') return await release(request, env);
+      if (request.method === 'GET' && url.pathname === '/setup') return await setup(url, env);
+      if (request.method === 'GET' && url.pathname === '/tester/start') return await testerStart(url, env);
+      if (request.method === 'GET' && url.pathname === '/tester/callback') return await testerCallback(url, env);
+      if (request.method === 'POST' && url.pathname === '/tester/poll') return await testerPoll(request, env);
+      if (request.method === 'POST' && url.pathname === '/tester/check') return await testerCheck(request, env);
+      if (request.method === 'POST' && url.pathname === '/tester/publish') return await testerPublish(request, env);
       return new Response('Not found', { status: 404 });
     } catch (e) {
       return json({ ok: false, error: 'server', message: 'Code server error. Try again.' }, 500);

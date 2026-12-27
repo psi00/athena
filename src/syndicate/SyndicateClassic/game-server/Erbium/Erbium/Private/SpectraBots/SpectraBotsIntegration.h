@@ -9338,6 +9338,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
     // Far from every player a bot may not finish off a map piece (ghost walls, see DamageBotBuilding), so one shut
     // in a room could never get out. There, and only where no player is within 150 m, it is put on the other side.
     inline bool PlaceUnseen(Bot& B,FVector From,FVector To,float Lift,float Depth,AActor* Through,const char* Why){
+        if(ArenaMatch())return false; // no teleports in Arena
         if(HumanNearPoint(From,15000.0) || HumanNearPoint(To,15000.0))return false;
         bool Hit=false;FVector Point{},Normal{};AActor* Surface=nullptr;
         if(Through && (!ProbeGround(B.Pawn,From,To,24,Hit,Point,Normal,nullptr,Through) || Hit))return false; // something else is behind it

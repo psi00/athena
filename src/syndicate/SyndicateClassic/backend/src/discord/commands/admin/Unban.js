@@ -4,7 +4,6 @@ import {
   SlashCommandBuilder,
 } from "discord.js";
 import Users from "../../../User/Mongodb/Schema/user.js";
-import Utils from "../../../Utils/Utils.js";
 import axios from "axios";
 
 import dotenv from "dotenv";
@@ -56,33 +55,10 @@ export async function execute(interaction) {
         $set: { banned: false },
       });
 
-      if (updateResult.nModified > 0) {
+      if (updateResult.modifiedCount > 0) {
         console.log(
           `Successfully unbanned user: ${targetUser.username} - Reason: ${reason}`
         );
-
-        let refreshToken = global.refreshTokens.findIndex(
-          (i) => i.accountId == targetUser.accountId
-        );
-        if (refreshToken === -1) {
-          global.refreshTokens.push({
-            accountId: targetUser.accountId,
-            token: "new_refresh_token",
-          });
-        }
-
-        let accessToken = global.accessTokens.findIndex(
-          (i) => i.accountId == targetUser.accountId
-        );
-        if (accessToken === -1) {
-          global.accessTokens.push({
-            accountId: targetUser.accountId,
-            token: "new_access_token",
-          });
-        }
-
-        if (accessToken === -1 || refreshToken === -1)
-          await Utils.UpdateTokens();
 
         const webhookData = {
           content: `**Account Unbanned**\nUser: ${targetUser.username}\nReason: ${reason}`,
@@ -105,6 +81,9 @@ export async function execute(interaction) {
       console.log(msg);
     }
   }
+
+  // Not found, nothing to change, or the update failed: say so instead of reporting success.
+  if (msg) return interaction.editReply({ content: msg });
 
   const embed = new EmbedBuilder()
     .setTitle("Account unbanned")
