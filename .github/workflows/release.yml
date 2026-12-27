@@ -122,7 +122,8 @@ jobs:
           foreach ($name in 'mongod.exe', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
             $file = Join-Path $bin.DirectoryName $name
             if (-not (Test-Path $file)) { $file = (Get-ChildItem -Path $unpacked -Recurse -File -Filter $name | Select-Object -First 1).FullName }
-            if (-not $file -or -not (Test-Path $file)) { throw "$name not found in the MongoDB archive" }
+            if (-not $file -or -not (Test-Path $file)) { $file = Join-Path $env:WINDIR "System32\$name" }
+            if (-not (Test-Path $file)) { throw "$name not found in the MongoDB archive or System32" }
             Copy-Item $file 'dist\mongodb' -Force
           }
           foreach ($license in 'LICENSE-Community.txt', 'THIRD-PARTY-NOTICES', 'MPL-2') {
