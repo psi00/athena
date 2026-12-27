@@ -22,6 +22,6 @@ async function matchReady(){
   let host='';try{host=JSON.parse(fs.readFileSync(path.join(runtime,'remote-host.json'),'utf8')).host||'';}catch{}
   if(!host)return isReady();
   if(!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host))return false;
-  try{const response=await fetch(`http://${host}:3552/status`,{signal:AbortSignal.timeout(3000)});const status=await response.json();return response.ok&&status.protocol>=1&&status.ready===true;}catch{return false;}
+  try{const response=await fetch(`http://${host}:3552/status`,{headers:require('./playlists.cjs').guestKeyHeader(runtime),signal:AbortSignal.timeout(3000)});const status=await response.json();return response.ok&&status.protocol>=1&&status.ready===true;}catch{return false;}
 }
 module.exports={isReady,matchReady};

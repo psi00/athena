@@ -71,7 +71,11 @@ export function directGuard(req,res,next){
  res.status(403).end();
 }
 // Raw TCP (the chat relay on port 70): an internet connection must start with "SYNDICATE <key>\n".
+export const SOCKET_PREFIX='SYNDICATE ';
 export function directSocketKey(){return guestKey();}
-export function checkSocketLine(remoteAddress,line){return !fromInternet(remoteAddress) || admit(remoteAddress,line.startsWith('SYNDICATE ')?line.slice(7).trim():'','')==='ok';}
+export function socketLineKey(line){return line.startsWith(SOCKET_PREFIX)?line.slice(SOCKET_PREFIX.length).trim():'';}
+// Does this connection start with the prefix (or, while it is still shorter, could it)?
+export function hasSocketPrefix(buffer){const start=buffer.subarray(0,SOCKET_PREFIX.length).toString('latin1');return SOCKET_PREFIX.startsWith(start);}
+export function checkSocketLine(remoteAddress,line){return !fromInternet(remoteAddress) || admit(remoteAddress,socketLineKey(line),'')==='ok';}
 // Headers a guest sends to a direct-play host: the join key and the player's name (shown in the host's Allow prompt).
 export function guestHeaders(name){const k=guestKey();if(!k)return {};const h={[DIRECT_HEADER]:k};if(name)h[NAME_HEADER]=String(name).replace(/[^\w .~-]/g,'').slice(0,32);return h;}

@@ -2188,16 +2188,15 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
         .ok_or("backend did not return a session token")?
         .to_string();
 
-    if cfg.vbucks_overload || cfg.free_shop {
-        match api(
-            &cfg,
-            "/launcher/extras/set",
-            Some(&token),
-            Some(json!({ "vbuckOverload": cfg.vbucks_overload, "freeShop": cfg.free_shop })),
-        ) {
-            Ok(_) => log_line(app, format!("extras: vbucks overload {}, free shop {}", cfg.vbucks_overload, cfg.free_shop)),
-            Err(e) => log_line(app, format!("extras: failed to apply: {e}")),
-        }
+    // Sent also when both are off: they may have been switched off while the backend was down.
+    match api(
+        &cfg,
+        "/launcher/extras/set",
+        Some(&token),
+        Some(json!({ "vbuckOverload": cfg.vbucks_overload, "freeShop": cfg.free_shop })),
+    ) {
+        Ok(_) => log_line(app, format!("extras: vbucks overload {}, free shop {}", cfg.vbucks_overload, cfg.free_shop)),
+        Err(e) => log_line(app, format!("extras: failed to apply: {e}")),
     }
 
     log_line(app, "asking backend for an exchange code");
@@ -2261,6 +2260,8 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
     log_line(app, format!("playlist: launch prewarm {prewarm_mode} ({build_version})"));
     let skill = match cfg.difficulty.as_str() {
         "bot" | "easy" | "medium" | "hard" | "variety" => cfg.difficulty.as_str(),
+        "mixed" => "variety", // default config value; the UI shows it as Variety
+        "zerobuild" => "easy", // the UI promises easy bots for Zero Build
         _ => "medium",
     };
     let bot_count = cfg.bots_max.clamp(0, 200);

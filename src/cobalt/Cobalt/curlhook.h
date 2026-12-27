@@ -36,12 +36,12 @@ std::string ReplaceString(std::string subject, const std::string& search, const 
 
 inline CURLcode CurlEasySetOptDetour(struct Curl_easy* data, CURLoption tag, ...)
 {
+	if (!data) return CURLE_BAD_FUNCTION_ARGUMENT;
+
 	va_list arg;
 	va_start(arg, tag);
 
 	CURLcode result = {};
-
-	if (!data) return CURLE_BAD_FUNCTION_ARGUMENT;
 
 	//Ssl bypass
 	if (tag == CURLOPT_SSL_VERIFYPEER)
@@ -58,7 +58,16 @@ inline CURLcode CurlEasySetOptDetour(struct Curl_easy* data, CURLoption tag, ...
 	//URL redirection
 	else if (tag == CURLOPT_URL)
 	{
-		std::string url = va_arg(arg, char*);
+		// curl accepts a null URL (it clears the option).
+		const char* rawUrl = va_arg(arg, char*);
+		if (!rawUrl)
+		{
+			result = CurlSetOpt_(data, tag, rawUrl);
+			va_end(arg);
+			return result;
+		}
+
+		std::string url = rawUrl;
 
 		Uri uri = Uri::Parse(url);
 

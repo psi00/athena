@@ -185,7 +185,7 @@ export default class Utils {
       );
       await User.create({
         created: new Date().toISOString(),
-        banne: false,
+        banned: false,
         discordId: discordId,
         accountId: accountId,
         username: username,

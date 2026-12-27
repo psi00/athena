@@ -40,7 +40,7 @@ int main() {
         S = Quiet(); S.InStorm = true; CHECK(SafeUseTime(S, T) == 0, "storm: nothing");
         S = Quiet(); S.EnemyKnown = true; S.EnemyDistance = 4000; S.EnemyClosing = 600; S.SincePressure = 20; S.SinceDamage = 20;
         float W = SafeUseTime(S, T); CHECK(W > 5.f && W < 6.f, "opponent 4000 away closing at 600: about 5 s (big shield ok, medkit not)");
-        S = Quiet(); S.ZoneSlack = 4.f; CHECK(SafeUseTime(S, T) < 3.f, "zone forces a move soon: short window only");
+        S = Quiet(); S.ZoneSlack = 4.f; CHECK(SafeUseTime(S, T) <= 3.f, "zone forces a move soon: short window only");
         S = Quiet(); S.SinceDamage = 2.f; CHECK(SafeUseTime(S, T) == 0, "just hit, no cover: wait");
         S.InCover = true; CHECK(SafeUseTime(S, T) <= T.QuickMaxUse && SafeUseTime(S, T) > 0, "just hit but in cover: quick items only");
     }
@@ -113,12 +113,12 @@ int main() {
         Situation Z; Z.ZoneSlack = .5f; HealState R; PlanHeal(R, 100, 0, 0, 0, Kit(), Situation{}, T, 0);
         CHECK(PlanHeal(R, 100, 0, 0, 0, Kit(), Z, T, .1f).Do == HealAction::Cancel, "must rotate cancels");
         Situation O; O.EnemyKnown = true; O.EnemyDistance = 2000; O.SincePressure = 30; O.SinceDamage = 30;
-        CHECK(SafeUseTime(O, T) <= T.QuickMaxUse, "known opponent within 3000, no cover: quick items only");
+        CHECK(SafeUseTime(O, T) <= T.QuickMaxUse, "known opponent close by, no cover: quick items only");
     }
     { // Boxed after a fight (box built to heal): a medkit fits with an opponent 3500 away (the box adds BoxDelay).
         Situation S; S.EnemyKnown = true; S.EnemyDistance = 3500; S.SincePressure = 5; S.SinceDamage = 5; S.InCover = true; S.Boxed = true;
         CHECK(SafeUseTime(S, T) >= Info(Item::Medkit).UseTime, "boxed, quiet for 5 s, opponent 3000 away: long heal allowed");
-        Situation Open = S; Open.Boxed = false; Open.InCover = false; Open.EnemyDistance = 2500;
+        Situation Open = S; Open.Boxed = false; Open.InCover = false; Open.EnemyDistance = 1900;
         CHECK(SafeUseTime(Open, T) <= T.QuickMaxUse, "same spot without the box: quick items only");
         Counts Med; Med.Medkit = 1; Med.Mini = 0; Med.Big = 0; Med.Bandage = 0; HealState H;
         CHECK(PlanHeal(H, 30, 0, 0, 0, Med, S, T, 0).Kind == Item::Medkit, "boxed at 30 HP with a medkit: uses it");

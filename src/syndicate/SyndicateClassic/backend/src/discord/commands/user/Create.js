@@ -97,6 +97,8 @@ export async function execute(interaction) {
       plainPassword,
       false
     );
+    if (res.status !== 200)
+      return interaction.editReply({ content: res.message });
 
     const embed = new EmbedBuilder()
       .setTitle("Account created")

@@ -118,8 +118,10 @@ app.get("/api/v1/search/:accountId", async (req, res) => {
       400,
       res
     );
+  // The prefix is plain text: "(" or "." in a name must not be read as a pattern.
+  const prefix = req.query.prefix.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   let users = await User.find({
-    username_lower: new RegExp(`^${req.query.prefix.toLowerCase()}`),
+    username_lower: new RegExp(`^${prefix}`),
     banned: false,
   }).lean();
   for (let user of users) {

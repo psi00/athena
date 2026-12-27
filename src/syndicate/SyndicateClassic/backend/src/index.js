@@ -158,7 +158,7 @@ const httpServer = app
     import("./xmpp/xmpp.js").then(()=>{startSocialRelay();startLegacyXmpp();});
   })
   .on("error", async (err) => {
-    if (err.message == "EADDRINUSE") {
+    if (err.code === "EADDRINUSE") {
       log.error(`Port ${PORT} is already in use!\nClosing in 3 seconds...`);
       process.exit(0);
     } else throw err;

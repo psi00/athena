@@ -10,7 +10,7 @@ import Profile from '../User/Mongodb/Schema/profiles.js';
 import Friends from '../User/Mongodb/Schema/friends.js';
 import {withAccountLock} from './syndicateAccountLock.js';
 import {digest,validateProfile,signed,verified} from './syndicateTravelCore.js';
-import {guestKey,DIRECT_HEADER,NAME_HEADER,fromInternet,checkSocketLine,guestHeaders} from './syndicateDirect.js';
+import {guestKey,DIRECT_HEADER,NAME_HEADER,fromInternet,checkSocketLine,guestHeaders,SOCKET_PREFIX,hasSocketPrefix} from './syndicateDirect.js';
 const root=fileURLToPath(new URL('../../../Runtime/',import.meta.url));
 const dir=path.join(root,'AccountTravel');fs.mkdirSync(dir,{recursive:true});
 function read(file,fallback=null){try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return fallback;}}
@@ -143,13 +143,13 @@ export function startSocialRelay(){
  const server=net.createServer(client=>{
   const host=selectedHost();
   if(host){ // joining someone: forward to the host (a share-code join starts with the join key)
-   const remote=net.connect(70,host);const key=guestKey();if(key)remote.write('SYNDICATE '+key+'\n');pipe(client,remote);return;}
+   const remote=net.connect(70,host);const key=guestKey();if(key)remote.write(SOCKET_PREFIX+key+'\n');pipe(client,remote);return;}
   // Hosting. A share-code guest's connection starts with "SYNDICATE <key>\n" (required from the internet; on a home
   // network or Radmin it is accepted and stripped); every other connection is passed through as it comes.
   const internet=fromInternet(client.remoteAddress);
   let buffer=Buffer.alloc(0);const timer=setTimeout(()=>client.destroy(),5000);
   const onData=chunk=>{buffer=Buffer.concat([buffer,chunk]);
-   const tagged=buffer.length>=7?buffer.subarray(0,7).toString('latin1')==='SYNDICATE ':'SYNDICATE '.startsWith(buffer.toString('latin1'));
+   const tagged=hasSocketPrefix(buffer);
    if(!tagged){clearTimeout(timer);client.off('data',onData);if(internet){client.destroy();return;}client.pause();pipe(client,net.connect(7070,'127.0.0.1'),buffer);client.resume();return;}
    const at=buffer.indexOf(10);
    if(at<0){if(buffer.length>200){clearTimeout(timer);client.destroy();}return;}
