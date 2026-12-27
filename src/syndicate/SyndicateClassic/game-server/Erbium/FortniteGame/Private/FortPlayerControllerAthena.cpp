@@ -3624,7 +3624,7 @@ void AFortPlayerControllerAthena::ServerDropAllItems(UObject* Context, FFrame& S
 	auto PlayerController = (AFortPlayerControllerAthena*)Context;
 	printf("ServerDropAllItems[Ignore %s]\n", IgnoreItemDef ? IgnoreItemDef->Name.ToString().c_str() : "none");
 
-	if (!PlayerController->MyFortPawn || !PlayerController->WorldInventory)
+	if (!PlayerController || !PlayerController->MyFortPawn || !PlayerController->WorldInventory)
 		return;
 
 	auto Loc = PlayerController->MyFortPawn->K2_GetActorLocation();
