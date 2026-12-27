@@ -260,6 +260,25 @@ wss.on("connection", async (ws, req) => {
             let MUC = global.MUCs[roomName];
             if (!MUC) return;
             if (!MUC.members.find((i) => i.accountId == accountId)) return;
+            MUC.members.forEach((member) => {
+              const memberClient = global.Clients.find(
+                (i) => i.accountId == member.accountId
+              );
+              if (!memberClient) return;
+              memberClient.client.send(
+                XMLBuilder.create("message")
+                  .attribute("to", memberClient.jid)
+                  .attribute(
+                    "from",
+                    getMUCmember(roomName, displayName, accountId, resource)
+                  )
+                  .attribute("xmlns", "jabber:client")
+                  .attribute("type", "groupchat")
+                  .element("body", body)
+                  .up()
+                  .toString()
+              );
+            });
             return;
         }
         if (isJSON(body)) {

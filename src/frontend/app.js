@@ -1167,6 +1167,8 @@ el("deletePlayerConfirm").addEventListener("click", async () => {
     el("editProfileDlg").close();
     renderProfiles();
     renderProfilePane();
+    try { localStorage.setItem("athena.selected", state.selected || ""); } catch {}
+    applyStatus();
     log("deleted profile " + name);
   } catch (e) {
     log("delete profile failed: " + e);

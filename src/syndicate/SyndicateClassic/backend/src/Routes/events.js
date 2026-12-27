@@ -90,7 +90,7 @@ app.get("/api/v1/events/Fortnite/download/:accountid", verifyToken, async (req, 
     const user = await User.findOne({ accountId: accountid });
 
     if (!user) {
-        res.send("No user found!");
+        return res.send("No user found!");
     }
 
     const username = user.username;

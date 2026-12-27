@@ -8,7 +8,7 @@ export function cloudTextForClient(file,userAgent,hotfixes){
  // it Season 2 (1.11) never logged in to chat at all: friends showed offline on both PCs and invites failed.
  // Without
  // TLS they never sent their login and parties/ready-up hung on "Waiting for players".
- if(['1.7.2','1.8.2','1.11'].includes(build) && key==='defaultengine')return (normal?.split('[/Script/Qos.QosRegionManager]')[0]||'').replaceAll('bUseSSL=false','bUseSSL=true').replace(/ServerAddr=.*$/gm,'ServerAddr="127.0.0.1"').replace(/ServerPort=.*$/gm,'ServerPort=7071\nbUsePlainTextAuth=true');
+ if(['1.7.2','1.8.2','1.11'].includes(build) && key==='defaultengine')return (normal?.split('[/Script/Qos.QosRegionManager]')[0]||'').replaceAll('bUseSSL=false','bUseSSL=true').replace(/ServerAddr=.*$/gm,'ServerAddr="127.0.0.1"').replace(/ServerPort=.*$/gm,'ServerPort=7071\nbUsePlainTextAuth=true').replace('bEnableWebsockets=true','bEnableWebsockets=false');
  // Seasons 3 and 5-10 get an explicit Solo/Duo/Squad lobby list (unused fields are ignored). Season 3
  // used the shared list, which had Squads switched off and an Arena entry that build does not have.
  if(['2.5','3.5.1','5.10','6.20','7.40','8.50','9.40','10.31','10.40','11.00','12.50','13.40','14.40','14.60','15.10','16.00','17.50','18.40'].includes(build) && key==='defaultgame'){let g=normal.replace(/^\+?FrontEndPlaylistData=.*$/gm,'');

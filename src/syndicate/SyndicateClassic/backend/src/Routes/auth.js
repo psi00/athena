@@ -148,7 +148,7 @@ app.post("/account/api/oauth/token", async (req, res) => {
         return;
       }
       req.user = await User.findOne({ accountId: object.accountId }).lean();
-      log.info(`Refresh token validated for user: ${req.user.accountId}`);
+      if (req.user) log.info(`Refresh token validated for user: ${req.user.accountId}`);
       break;
     case "exchange_code":
       if (!req.body.exchange_code) {
@@ -183,7 +183,7 @@ app.post("/account/api/oauth/token", async (req, res) => {
       }
       if (!exchange.reusable) global.exchangeCodes.splice(index, 1);
       req.user = await User.findOne({ accountId: exchange.accountId }).lean();
-      log.info(`Exchange code validated for user: ${req.user.accountId}`);
+      if (req.user) log.info(`Exchange code validated for user: ${req.user.accountId}`);
       break;
     default:
       log.error(`Unsupported grant type: ${req.body.grant_type}`);
@@ -198,7 +198,7 @@ app.post("/account/api/oauth/token", async (req, res) => {
       );
       return;
   }
-  if (req.user.banned === undefined) {
+  if (!req.user || req.user.banned === undefined) {
     log.error(`Account not found for user: ${req.user?.accountId || 'unknown'}`);
     return Utils.createError(
       "errors.com.epicgames.account.oauth.account_not_found",
@@ -387,6 +387,11 @@ app.post("/epic/oauth/v2/token", async (req, res) => {
     }
 
     req.user = await User.findOne({ accountId: object.accountId }).lean();
+    if (!req.user) return Utils.createError(
+        "errors.com.epicgames.account.oauth.account_not_found",
+        "Sorry the account you are trying to login to does not exist",
+        [], 18056, "invalid_grant", 400, res
+    );
 
     res.json({
         scope: "basic_profile friends_list openid presence",
