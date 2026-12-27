@@ -1,0 +1,83 @@
+#pragma once
+#include <string_view>
+
+// Chapter 2: Season 4 (Update v14.40) Battle Royale loot pool.
+// Source: https://fortnite.weirdgloop.org/w/Chapter_2:_Season_4#Update_v14.40
+// (the season's Loot Pool page plus the v14.40 patch notes: Charge Shotgun and Rocket Launcher
+// vaulted; Fiend Hunter Crossbow and Pumpkin Launcher unvaulted).
+// Used for 14.40 only: chest/floor/supply/llama rolls and bot loadouts must stay inside this pool,
+// so old traps (Launch Pad, Jump Pad, Retractable Floor Spikes), vaulted Chapter 1 weapons and the
+// vaulted Charge Shotgun / Rocket Launcher are never rolled or carried.
+inline bool SyndicateIs1440Patch(float Version)
+{
+    return Version >= 14.40f && Version < 14.50f;
+}
+
+inline bool Syndicate1440LootPoolItem(std::string_view Name)
+{
+    static constexpr std::string_view Prefixes[] = {
+        // Assault weapons
+        "WID_Assault_Auto_Athena_",              // Assault Rifle
+        "WID_Assault_AutoHigh_Athena_",          // Assault Rifle (high tier)
+        "WID_Assault_SemiAuto_Athena_",          // Burst Assault Rifle
+        "WID_Assault_LMGSAW_Athena_",            // Light Machine Gun (unvaulted v14.00, Doom's Domain)
+        // Shotguns
+        "WID_Shotgun_Standard_Athena_",          // Pump Shotgun
+        "WID_Shotgun_Combat_Athena_",            // Combat Shotgun
+        // SMGs and pistols
+        "WID_Pistol_Scavenger_Athena_",          // Tactical Submachine Gun
+        "WID_Pistol_AutoHeavySuppressed_Athena_",// Suppressed Submachine Gun
+        "WID_Pistol_SemiAuto_Athena_",           // Pistol (Common - Rare)
+        "WID_Pistol_SixShooter_Athena_",         // Revolver
+        // Snipers
+        "WID_Sniper_BoltAction_Scope_Athena_",   // Bolt-Action Sniper Rifle
+        // Utility and healing items
+        "WID_Athena_FloppingRabbit",             // Fishing Rod and Pro Fishing Rod
+        "WID_Athena_AppleSun",                   // Crash Pad
+        "WID_Athena_HappyGhost",                 // Harpoon Gun
+        "AGID_Lotus_Mustache",                   // Bandage Bazooka
+        "Athena_Grenade",
+        "Athena_Bandage",
+        "Athena_Medkit",
+        "Athena_Shields",
+        "Athena_ShieldSmall",
+        "Athena_DanceGrenade",                   // Boogie Bomb
+        "Athena_ShockGrenade",                   // Shockwave Grenade
+        "Athena_TowerGrenade",                   // Port-A-Fort
+        "Athena_ChillBronco",                    // Chug Splash
+        // Traps
+        "TID_Context_BouncePad_Athena",          // Bouncer
+        "TID_Context_FrostedTips_Athena",        // Fire Trap
+        "TID_Floor_FrostedTips_Athena",          // Fire Trap (floor weapon def)
+        // Faction / POI / boss items present in 14.40
+        "WID_HighTower_",                        // Marvel boss mythics
+        "AGID_Athena_Keycard_",                  // Doom's Domain / Stark Industries keycards
+    };
+    for (auto Prefix : Prefixes)
+        if (Name.rfind(Prefix, 0) == 0)
+            return true;
+    return false;
+}
+
+// Loot tables also hold ammo, resources and other non-item entries. Only the item families above
+// are restricted; world items such as AthenaAmmoData*, WoodItemData, etc. stay untouched.
+inline bool Syndicate1440LootType(std::string_view Name)
+{
+    return Name.rfind("WID_", 0) == 0 || Name.rfind("TID_", 0) == 0
+        || Name.rfind("AGID_", 0) == 0 || Name.rfind("Athena_", 0) == 0;
+}
+
+inline bool Syndicate1440LootAllowed(std::string_view Name)
+{
+    return !Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name);
+}
+
+// Standard loot tier groups whose item rows must belong to the 14.40 pool. Special POI/event
+// tier groups (Stark chests, boss drops, seasonal spawners) keep their own tables.
+inline bool Syndicate1440StandardLootGroup(std::string_view Group)
+{
+    return Group == "Loot_AthenaTreasure" || Group == "Loot_AthenaTreasure_Red" || Group == "Loot_AthenaTreasure_Blue"
+        || Group == "Loot_AthenaTreasure_White" || Group == "Loot_AthenaTreasure_Yellow"
+        || Group == "Loot_AthenaFloorLoot" || Group == "Loot_AthenaFloorLoot_Warmup"
+        || Group == "Loot_AthenaSupplyDrop" || Group == "Loot_AthenaLlama";
+}

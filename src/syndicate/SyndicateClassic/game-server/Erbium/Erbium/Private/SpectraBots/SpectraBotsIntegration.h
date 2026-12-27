@@ -46,6 +46,7 @@ extern bool SyndicateServerReady; // FortGameMode.cpp: true once the island has 
 #include "../../../FortniteGame/Public/BuildingFoundation.h"
 #include "../../../FortniteGame/Public/BuildingContainer.h"
 #include "../../../FortniteGame/Public/FortLootPackage.h"
+#include "../../../FortniteGame/Public/Syndicate1440LootPool.h"
 #include "../../../FortniteGame/Public/FortSafeZoneIndicator.h"
 extern int ApplySyndicateStyles(AFortPlayerControllerAthena*,AFortPlayerPawnAthena*,UAthenaCharacterItemDefinition*,const std::vector<std::pair<std::string,std::string>>&,const UObject* (&)[6]);
 extern void ValidateSyndicateLegacyLocker(AFortPlayerControllerAthena*,AFortPlayerPawnAthena*);
@@ -6530,35 +6531,47 @@ namespace SpectraBots
         // still carried in every mode: since loot-only bots (2026-11-14) no bot had a launch pad, bouncer,
         // jump pad or damage trap any more, because bots never picked those up and the grants below were skipped.
         const bool FreeLoadout=!LootTuning(B).NoFreeLoadout;
+        const bool Is1440=SyndicateIs1440Patch(VersionInfo.FortniteVersion);
         int Zone=MatchCircle();
         // Choose once per bot; failed asset loads retry without rerolling the odds.
         if(B.SupplyMobilityRoll<0)B.SupplyMobilityRoll=rand()%100;
         auto Add=[&](const wchar_t* Path,int Count){
             auto Def=(const UFortItemDefinition*)LoadBotAsset(Path,UFortItemDefinition::StaticClass());
             if(!Def)return false;
+            if(Is1440 && !Syndicate1440LootPoolItem(Def->Name.ToString().c_str()))return false;
             for(auto& Slot:B.Supplies)if(Slot.first==Def){if(Slot.second<=0)Slot.second=Count;return true;}
             B.Supplies.push_back({Def,Count});return true;
         };
         // Jump pads and directional jump pads: every season whose build has them (was 1.11 only). A build
         // without the item gives up after one try; 1.11 keeps retrying a failed load (its self-test counts on it).
+        // 14.40 has neither jump pad (vaulted Chapter 1 trap); its only trap mobility is the Bouncer.
         if(B.HasGun && !B.LegacyPadSupplied){
-            if(B.LegacyPadRoll<0)B.LegacyPadRoll=rand()%10;
-            if(B.LegacyPadRoll>=2)B.LegacyPadSupplied=true;
-            else B.LegacyPadSupplied=Add(B.LegacyPadRoll==0?L"/Game/Athena/Items/Traps/TID_Floor_Player_Jump_Pad_Free_Direction_Athena.TID_Floor_Player_Jump_Pad_Free_Direction_Athena":L"/Game/Athena/Items/Traps/TID_Floor_Player_Jump_Pad_Athena.TID_Floor_Player_Jump_Pad_Athena",1)
-                || VersionInfo.FortniteVersion!=1.11;
+            if(Is1440)B.LegacyPadSupplied=true;
+            else{
+                if(B.LegacyPadRoll<0)B.LegacyPadRoll=rand()%10;
+                if(B.LegacyPadRoll>=2)B.LegacyPadSupplied=true;
+                else B.LegacyPadSupplied=Add(B.LegacyPadRoll==0?L"/Game/Athena/Items/Traps/TID_Floor_Player_Jump_Pad_Free_Direction_Athena.TID_Floor_Player_Jump_Pad_Free_Direction_Athena":L"/Game/Athena/Items/Traps/TID_Floor_Player_Jump_Pad_Athena.TID_Floor_Player_Jump_Pad_Athena",1)
+                    || VersionInfo.FortniteVersion!=1.11;
+            }
         }
         // Damage trap (spike trap): about 1 bot in 4 carries two. Used for box defense (TryBotPlaceTrap) and
-        // dropped on elimination like the rest of the bot's supplies.
+        // dropped on elimination like the rest of the bot's supplies. 14.40 vaulted the damage trap; its only
+        // trap is the Fire Trap, which is handled as a world pickup, so bots carry no damage trap there.
         if(B.HasGun && !B.TrapSupplied){
             if(B.TrapRoll<0)B.TrapRoll=rand()%100;
             B.TrapSupplied=true;
-            if(B.TrapRoll<45){
+            if(B.TrapRoll<45 && !Is1440){
                 const bool Got=Add(L"/Game/Athena/Items/Traps/TID_Floor_Spikes_Athena_R_T03.TID_Floor_Spikes_Athena_R_T03",2);
                 static bool Logged=false;if(!Logged){Logged=true;AppendBotLog(Got?"supplies: bots carry spike traps\n":"supplies: spike trap not in this build\n");}
             }
         }
         if(Zone>=1 && !B.MobilitySupplied){
             if(B.SupplyMobilityRoll>=50)B.MobilitySupplied=true;
+            else if(Is1440){
+                // 14.40 pool: Shockwave Grenade and Bouncer (Launch Pad is vaulted).
+                if(B.SupplyMobilityRoll<34)B.MobilitySupplied=Add(L"/Game/Athena/Items/Consumables/ShockwaveGrenade/Athena_ShockGrenade.Athena_ShockGrenade",2);
+                else B.MobilitySupplied=Add(L"/Game/Athena/Items/Traps/TID_Context_BouncePad_Athena.TID_Context_BouncePad_Athena",3);
+            }
             else if(B.SupplyMobilityRoll<30)B.MobilitySupplied=Add(L"/Game/Athena/Items/Traps/TID_Floor_Player_Launch_Pad_Athena.TID_Floor_Player_Launch_Pad_Athena",1);
             // Season 6: bouncers and shockwave grenades are common bot carries (dropped on elimination).
             else if(VersionInfo.FortniteVersion>=6 && VersionInfo.FortniteVersion<7 && B.SupplyMobilityRoll>=34)B.MobilitySupplied=(B.SupplyMobilityRoll<42?Add(L"/Game/Athena/Items/Traps/TID_Context_BouncePad_Athena.TID_Context_BouncePad_Athena",2):Add(L"/Game/Athena/Items/Consumables/ShockwaveGrenade/Athena_ShockGrenade.Athena_ShockGrenade",2)) || Add(L"/Game/Athena/Items/Consumables/KnockGrenade/Athena_KnockGrenade.Athena_KnockGrenade",3);
@@ -6918,6 +6931,7 @@ namespace SpectraBots
                 }
                 auto AddSupply=[&](const wchar_t* Path,int Count){
                     auto Def=(const UFortItemDefinition*)LoadBotAsset(Path,UFortItemDefinition::StaticClass());if(!Def)return;
+                    if(SyndicateIs1440Patch(VersionInfo.FortniteVersion) && !Syndicate1440LootPoolItem(Def->Name.ToString().c_str()))return;
                     for(auto& Slot:B.Supplies)if(Slot.first==Def){Slot.second=(std::max)(Slot.second,Count);return;}
                     B.Supplies.push_back({Def,Count});};
                 if(NeedHeal){
@@ -6928,7 +6942,7 @@ namespace SpectraBots
                     // Shield: big shield 1 in 3, otherwise 3 minis; now and then a chug jug in seasons that have one
                     // (an item missing from this build simply does not load, and the next option is used).
                     const int ShieldRoll=rand()%100;bool Shielded=false;
-                    auto TrySupply=[&](const wchar_t* Path,int Count){auto Def=(const UFortItemDefinition*)LoadBotAsset(Path,UFortItemDefinition::StaticClass());if(!Def)return false;AddSupply(Path,Count);return true;};
+                    auto TrySupply=[&](const wchar_t* Path,int Count){auto Def=(const UFortItemDefinition*)LoadBotAsset(Path,UFortItemDefinition::StaticClass());if(!Def)return false;if(SyndicateIs1440Patch(VersionInfo.FortniteVersion) && !Syndicate1440LootPoolItem(Def->Name.ToString().c_str()))return false;AddSupply(Path,Count);return true;};
                     if(ShieldRoll<8)Shielded=TrySupply(L"/Game/Athena/Items/Consumables/PurpleStuff/Athena_PurpleStuff.Athena_PurpleStuff",1);
                     if(!Shielded && ShieldRoll<38)Shielded=TrySupply(L"/Game/Athena/Items/Consumables/Shields/Athena_Shields.Athena_Shields",1);
                     if(!Shielded)TrySupply(L"/Game/Athena/Items/Consumables/ShieldSmall/Athena_ShieldSmall.Athena_ShieldSmall",3);
@@ -10037,6 +10051,10 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
     // Only what this build's loot actually drops, so a season without the item never sees a bot use it.
     inline bool BotUtilityItem(const UFortItemDefinition* Item){
         if(!Item)return false;auto N=Item->Name.ToString();
+        // 14.40: only traps actually in the v14.40 pool (Bouncer, Fire Trap); old launch/jump pads and
+        // damage spikes are vaulted and must not be picked up or dropped by bots.
+        if(SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+            return N.find("BouncePad")!=std::string::npos || N.find("FrostedTips")!=std::string::npos;
         if(N.find("Rift_Item")!=std::string::npos || N.find("Launch_Pad")!=std::string::npos || GrappleItemName(N))return true;
         // Bouncers, jump pads and directional jump pads are picked up and carried too (dropped on elimination).
         if(N.find("BouncePad")!=std::string::npos || N.find("Jump_Pad")!=std::string::npos)return true;

@@ -3,6 +3,7 @@
 #include "../../FortniteGame/Public/FortInventory.h"
 #include "../Public/Utils.h"
 #include "../Public/SyndicateSeasonAssets.h"
+#include "../../FortniteGame/Public/Syndicate1440LootPool.h"
 
 // Late-game items are given at the bus jump, before most of them have been loaded by loot: FindObject alone
 // returned null for them, and an item missing from the build (1.7.2 has no grey pump, no tactical SMG, ...) put a
@@ -19,6 +20,9 @@ static const UFortItemDefinition* LateGameLoad(const wchar_t* Path)
         Item = FindObject<UFortItemDefinition>(Path);
         if (!Item)
             Item = (const UFortItemDefinition*)SDK::StaticLoadObject(Path, UFortItemDefinition::StaticClass());
+        // 14.40: late-game bots only get items from the season's real loot pool (no old traps, Slurp Juice, etc.).
+        if (Item && SyndicateIs1440Patch(VersionInfo.FortniteVersion) && !Syndicate1440LootAllowed(Item->Name.ToString().c_str()))
+            Item = nullptr;
     }
     Cache.emplace(Path, Item);
     return Item;

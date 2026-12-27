@@ -11,6 +11,7 @@
 #include "../Public/FortGameMode.h"
 #include "../../Erbium/Public/Configuration.h"
 #include "../Public/FortKismetLibrary.h"
+#include "../Public/Syndicate1440LootPool.h"
 
 struct FFortLootLevelData
 {
@@ -262,8 +263,12 @@ bool SyndicateVaultedThisSeason(const UObject* Item)
 bool SyndicateInChapter2LootPool(const UObject* Item)
 {
     if (VersionInfo.FortniteVersion < 11 || !Item) return true;
+    const std::string Name = Item->Name.ToString().c_str();
     // With the classic switch on, the Chapter 1 AR and pump are part of the season (they replace the Chapter 2 ones).
-    if (SyndicateClassicArPumpOn() && SyndicateIsClassicArPump(std::string(Item->Name.ToString().c_str()))) return true;
+    if (SyndicateClassicArPumpOn() && SyndicateIsClassicArPump(Name)) return true;
+    // 14.40 uses the curated v14.40 pool (the build's tables still carry vaulted items such as the Scoped AR).
+    if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+        return Syndicate1440LootPoolItem(Name);
     SyndicateBuildChapter2Pool();
     return SyndicateChapter2Pool.empty() || SyndicateChapter2Pool.count(Item) > 0;
 }
@@ -412,6 +417,13 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
         }
         // Season X: vaulted weapons (Heavy Shotgun) never roll.
         if (SyndicateVaultedThisSeason(Val->ItemDefinition.Get()) || (VersionInfo.FortniteVersion >= 10 && VersionInfo.FortniteVersion < 11 && Val->LootPackageCall.ToString().find("SlugFire") != std::string::npos)) continue;
+        // 14.40: standard chest/floor/supply/llama groups only roll the v14.40 pool.
+        if (SyndicateIs1440Patch(VersionInfo.FortniteVersion) && Syndicate1440StandardLootGroup(TierGroup.ToString().c_str()))
+        {
+            if (auto Def = Val->ItemDefinition.Get())
+                if (!Syndicate1440LootAllowed(Def->Name.ToString().c_str()))
+                    continue;
+        }
 		LPGroups.Add(Val);
 	}
 
