@@ -14,6 +14,7 @@
 #include "BotSustain.h"
 #include "BotMotion.h"
 #include "BotSeason.h"
+#include "BotDiscovery.h"
 #include "BotLootPlan.h"
 #include "MatchStartGate.h"
 #include "SyndicateTelemetry.h"
@@ -11570,10 +11571,10 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
     }
     // Chapter 2 map discovery. Fortnite fills each player's discovery list (DiscoverabilityComponent.DiscoveredData)
     // from their quest profile, which a Syndicate match server does not have, so the list stayed empty: every place was
-    // "???" and the map stayed grey. The server now builds the list itself from the map's discoverable places
-    // (FortPoi_DiscoverableComponent, tag = its AthenaLocationTags row), marks a place discovered when the player
-    // reaches it, and keeps what each player has found in Runtime\Server\discovery\<name>.txt for their next match.
-    struct SyndicateDiscoverable{TWeakObjectPtr<AActor> Owner;FName Tag;FName Objective;FVector At{},Extent{};bool HasBox=false;};
+    // "???" and the map stayed grey. The server now builds the list itself from the place tags of the map's POI
+    // volumes, marks a place discovered when the player reaches it, and keeps what each player has found in
+    // Runtime\Server\discovery\<name>.txt for their next match.
+    struct SyndicateDiscoverable{TWeakObjectPtr<AActor> Volume;FName Tag;FVector At{},Extent{};bool HasBox=false;};
     inline std::wstring SyndicateDiscoveryFile(AFortPlayerStateAthena* PS){
         auto Fn=PS?PS->GetFunction("GetPlayerName"):nullptr;if(!Fn)return L"";
         auto Name=PS->Call<FString>(Fn);auto Raw=Name.ToString();Name.Free();if(Raw.empty())return L"";
@@ -11584,91 +11585,66 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
         Folder.resize(Slash+1);Folder+=L"discovery";CreateDirectoryW(Folder.c_str(),nullptr);
         return Folder+L"\\"+File+L".txt";
     }
+    // One entry per volume and place tag: a location can be made of several volumes. Builds whose volumes carry no
+    // place tag fall back to each volume's longest tag, which is only good enough to reveal the whole map.
+    inline void ScanDiscoverablePlaces(UWorld* World,std::vector<SyndicateDiscoverable>& Places){
+        Places.clear();
+        auto VolumeClass=FindClass("FortPoiVolume");if(!VolumeClass)return;
+        std::vector<SyndicateDiscoverable> Untagged;
+        for(int I=0;I<TUObjectArray::Num();++I){auto Obj=(UObject*)TUObjectArray::GetObjectByIndex(I);
+            if(!Obj||!Obj->Class||!Obj->IsA(VolumeClass)||Obj->IsDefaultObject())continue;
+            auto Volume=(AActor*)Obj;if(Volume->bActorIsBeingDestroyed)continue;
+            if(auto VolumeWorld=Volume->GetFunction("GetWorld");VolumeWorld && Volume->Call<UWorld*>(VolumeWorld)!=World)continue;
+            auto TagsOff=Obj->GetOffset("LocationTags");if(TagsOff==uint32(-1))continue;
+            auto& Tags=GetFromOffset<TArray<FName>>(Obj,TagsOff);
+            SyndicateDiscoverable D;D.Volume=Volume;D.At=Volume->K2_GetActorLocation();
+            // Area from the volume's bounds (EncompassesPoint has no brush collision on the server and never matched).
+            {std::vector<uint8> Out;size_t OriginAt=size_t(-1),ExtentAt=size_t(-1);
+                if(SyndicateCallNamed(Volume,"GetActorBounds",[&](UFunction*,std::vector<uint8>& B,const SDK::UFunction::ParamsNamed& M){
+                    auto O=SyndicateParam(M,"Origin");auto E=SyndicateParam(M,"BoxExtent");if(!O || !E || O->Offset+FVector::Size()>B.size() || E->Offset+FVector::Size()>B.size())return false;
+                    OriginAt=O->Offset;ExtentAt=E->Offset;return true;},&Out) && OriginAt<Out.size() && ExtentAt<Out.size()){
+                    FVector O{},E{};memcpy(&O,Out.data()+OriginAt,FVector::Size());memcpy(&E,Out.data()+ExtentAt,FVector::Size());
+                    if(E.X>100 && E.Y>100 && E.X<60000 && E.Y<60000){D.At=O;D.Extent=E;D.HasBox=true;}}}
+            // GetActorBounds is empty on the server (no registered brush); try the brush component's cached bounds.
+            if(!D.HasBox)if(auto BrushOff=Obj->GetOffset("BrushComponent");BrushOff!=uint32(-1))if(auto Brush=GetFromOffset<UObject*>(Obj,BrushOff)){
+                auto BoundsOff=Brush->GetOffset("Bounds");
+                if(BoundsOff!=uint32(-1)){FVector O{},E{};memcpy(&O,(uint8*)Brush+BoundsOff,FVector::Size());memcpy(&E,(uint8*)Brush+BoundsOff+FVector::Size(),FVector::Size());
+                    if(E.X>100 && E.Y>100 && E.X<60000 && E.Y<60000){D.At=O;D.Extent=E;D.HasBox=true;}}}
+            auto Add=[&](std::vector<SyndicateDiscoverable>& List,FName Tag,bool Landmark){
+                auto Entry=D;Entry.Tag=Tag;
+                // Else a circle around the volume's position: landmarks are small, named locations are towns.
+                if(!Entry.HasBox){const float Radius=Landmark?3500.f:9000.f;Entry.Extent.X=Radius;Entry.Extent.Y=Radius;Entry.Extent.Z=0;}
+                List.push_back(Entry);};
+            bool Tagged=false;FName Longest{};size_t LongestLength=0;
+            for(int T=0;T<Tags.Num();++T){const std::string Text=Tags[T].ToString().c_str();
+                if(Text.size()>LongestLength){LongestLength=Text.size();Longest=Tags[T];}
+                if(!SyndicateDiscoveryRules::IsPlaceTag(Text))continue;
+                Add(Places,Tags[T],SyndicateDiscoveryRules::IsLandmarkTag(Text));Tagged=true;}
+            if(!Tagged && LongestLength>0)Add(Untagged,Longest,false);
+        }
+        if(Places.empty())Places.swap(Untagged);
+    }
     inline void UpdatePoiDiscovery(UWorld* World,float DT){
         if(VersionInfo.FortniteVersion<11 || !World)return;
-        // Exploration mode: each place starts undiscovered and is revealed when the player
-        // reaches it. TILTED_MAP_EXPLORATION=0 restores the old "whole map revealed" mode.
+        // Exploration: each place starts undiscovered and is revealed when the player reaches it, otherwise the whole
+        // map is revealed. TILTED_MAP_EXPLORATION=1 or 0 overrides the season default.
         static const bool Exploration = [] {
             wchar_t B[8]{};
             if (GetEnvironmentVariableW(L"TILTED_MAP_EXPLORATION", B, 8)) return _wtoi(B) != 0;
-            return false; // per-place writes do not visually update on 12.50; keep reveal-all
+            return SyndicateDiscoveryRules::ExploresByDefault(VersionInfo.FortniteVersion);
         }();
         static float Wait=0;Wait-=DT;if(Wait>0)return;Wait=1.f;
-        static UWorld* ScanWorld=nullptr;static std::vector<SyndicateDiscoverable> Places;static float Rescan=0;
-        struct PlayerData{std::wstring File;std::unordered_set<std::string> Found;bool Filled=false;int Tries=0;};
+        static UWorld* ScanWorld=nullptr;static std::vector<SyndicateDiscoverable> Places;static int Rescan=0,Scans=0,Generation=0;
+        struct PlayerData{std::wstring File;std::unordered_set<std::string> Found;int Generation=0,Tries=0;bool Loaded=false;};
         static std::unordered_map<UObject*,PlayerData> Players;
-        if(ScanWorld!=World){ScanWorld=World;Places.clear();Players.clear();Rescan=0;}
-        Rescan-=1.f;
-        if(Places.empty() && Rescan<=0){
-            Rescan=10.f;auto Class=FindClass("FortPoi_DiscoverableComponent");if(!Class)return;
-            std::unordered_set<int32> Seen;
-            for(int I=0;I<TUObjectArray::Num();++I){auto Obj=(UObject*)TUObjectArray::GetObjectByIndex(I);if(!Obj||!Obj->Class||!Obj->IsA(Class))continue;
-                if(Obj->Name.ToString().rfind("Default__",0)==0)continue;
-                auto HandleOff=Obj->GetOffset("Handle");if(HandleOff==uint32(-1))continue;
-                FName Tag=GetFromOffset<FName>(Obj,HandleOff+8); // FDataTableRowHandle { UDataTable*, FName RowName }
-                if(Tag.ComparisonIndex<=0)continue;
-                auto OwnerFn=Obj->GetFunction("GetOwner");auto Owner=OwnerFn?Obj->Call<AActor*>(OwnerFn):nullptr;
-                if(!Owner || Owner->bActorIsBeingDestroyed)continue;
-                if(auto OwnerWorld=Owner->GetFunction("GetWorld");OwnerWorld && Owner->Call<UWorld*>(OwnerWorld)!=World)continue;
-                if(!Seen.insert(Tag.ComparisonIndex).second)continue;
-                SyndicateDiscoverable D;D.Owner=Owner;D.Objective=Tag;D.Tag=Tag;D.At=Owner->K2_GetActorLocation();
-                // The Handle row is the quest objective ("visit_landmark_..."); the list is keyed by the place's gameplay
-                // tag, which is on the owning volume (LocationTags). Use its most specific tag.
-                if(auto TagsOff=Owner->GetOffset("LocationTags");TagsOff!=uint32(-1)){auto& Tags=GetFromOffset<TArray<FName>>(Owner,TagsOff);size_t Best=0;
-                    for(int T=0;T<Tags.Num();++T){auto Text=std::string(Tags[T].ToString().c_str());if(Text.size()>Best){Best=Text.size();D.Tag=Tags[T];}}}
-                // Area from the owner's bounds (EncompassesPoint has no brush collision on the server and never matched).
-                {std::vector<uint8> Out;size_t OriginAt=size_t(-1),ExtentAt=size_t(-1);
-                    if(SyndicateCallNamed(Owner,"GetActorBounds",[&](UFunction*,std::vector<uint8>& B,const SDK::UFunction::ParamsNamed& M){
-                        auto O=SyndicateParam(M,"Origin");auto E=SyndicateParam(M,"BoxExtent");if(!O || !E || O->Offset+FVector::Size()>B.size() || E->Offset+FVector::Size()>B.size())return false;
-                        OriginAt=O->Offset;ExtentAt=E->Offset;return true;},&Out) && OriginAt<Out.size() && ExtentAt<Out.size()){
-                        memcpy(&D.At,Out.data()+OriginAt,FVector::Size());memcpy(&D.Extent,Out.data()+ExtentAt,FVector::Size());
-                        D.HasBox=D.Extent.X>100 && D.Extent.Y>100 && D.Extent.X<60000 && D.Extent.Y<60000;}}
-                // GetActorBounds is empty on the server (no registered brush); try the brush component's cached bounds.
-                if(!D.HasBox)if(auto BrushOff=Owner->GetOffset("BrushComponent");BrushOff!=uint32(-1))if(auto Brush=GetFromOffset<UObject*>(Owner,BrushOff)){
-                    auto BoundsOff=Brush->GetOffset("Bounds");
-                    if(BoundsOff!=uint32(-1)){FVector O{},E{};memcpy(&O,(uint8*)Brush+BoundsOff,FVector::Size());memcpy(&E,(uint8*)Brush+BoundsOff+FVector::Size(),FVector::Size());
-                        if(E.X>100 && E.Y>100 && E.X<60000 && E.Y<60000){D.At=O;D.Extent=E;D.HasBox=true;}}}
-                // Else a circle around the volume's position: landmarks are small, named locations are towns.
-                if(!D.HasBox){D.At=Owner->K2_GetActorLocation();const bool Landmark=std::string(D.Tag.ToString().c_str()).find("Unnamed")!=std::string::npos;
-                    const float Radius=Landmark?3500.f:9000.f;D.Extent.X=Radius;D.Extent.Y=Radius;D.Extent.Z=0;}
-                if(Places.size()<12){auto BitOff=Obj->GetOffset("DiscoverMinimapBitId");char L[600];
-                    snprintf(L,sizeof(L),"discovery: place %s owner=%s tag=%s bit=%d at=%.0f,%.0f %s=%.0f,%.0f\n",std::string(D.Objective.ToString().c_str()).c_str(),std::string(Owner->Class->Name.ToString().c_str()).c_str(),
-                        std::string(D.Tag.ToString().c_str()).c_str(),BitOff!=uint32(-1)?GetFromOffset<int32>(Obj,BitOff):-1,double(D.At.X),double(D.At.Y),D.HasBox?"box":"radius",double(D.Extent.X),double(D.Extent.Y));AppendBotLog(L);}
-                Places.push_back(D);
-            }
-            // Fallback for builds (12.50 / Chapter 2 Season 2) whose named locations carry no
-            // FortPoi_DiscoverableComponent, so the scan above found nothing and the minimap stayed fogged. Take the
-            // location tags straight from the POI volumes instead: on 11.00 the tag already comes from the owning
-            // volume's LocationTags (see above), so these are the same tag keys the client's map discovery expects.
-            // Only the tag matters here because every place is revealed unconditionally below.
-            if(Places.empty()){
-                std::unordered_set<int32> SeenVol;
-                auto VolClass=FindClass("FortPoiVolume");
-                if(VolClass)for(int I=0;I<TUObjectArray::Num();++I){auto Obj=(UObject*)TUObjectArray::GetObjectByIndex(I);
-                    if(!Obj||!Obj->Class||!Obj->IsA(VolClass)||Obj->IsDefaultObject())continue;
-                    auto TagsOff=Obj->GetOffset("LocationTags");if(TagsOff==uint32(-1))continue;
-                    auto& Tags=GetFromOffset<TArray<FName>>(Obj,TagsOff);FName Best{};size_t BestLen=0;
-                    for(int T=0;T<Tags.Num();++T){auto Text=std::string(Tags[T].ToString().c_str());if(Text.size()>BestLen){BestLen=Text.size();Best=Tags[T];}}
-                    if(Best.ComparisonIndex<=0||!SeenVol.insert(Best.ComparisonIndex).second)continue;
-                    SyndicateDiscoverable D;D.Tag=Best;D.Objective=Best;D.At=((AActor*)Obj)->K2_GetActorLocation();D.Extent.X=9000;D.Extent.Y=9000;D.Extent.Z=0;
-                    // Log the first 30 volumes' full tag sets so the right display tag can be identified: the map
-                    // still shows "???", so the chosen tag likely is not the one the client keys location names by.
-                    if(Places.size()<30){std::string All;for(int T=0;T<Tags.Num();++T){if(T)All+=" | ";All+=Tags[T].ToString().c_str();}
-                        char LT[600];snprintf(LT,sizeof(LT),"discovery: volume %s chose=%s alltags=[%s]\n",std::string(Obj->Class->Name.ToString().c_str()).c_str(),std::string(Best.ToString().c_str()).c_str(),All.c_str());AppendBotLog(LT);}
-                    Places.push_back(D);
-                }
-                char L2[200];snprintf(L2,sizeof(L2),"discovery: POI-volume fallback found %d places\n",int(Places.size()));AppendBotLog(L2);
-                // Still nothing: name the POI/discovery/location classes this build actually has, once, so the right
-                // source can be used instead of guessing.
-                if(Places.empty()){static bool Once=false;if(!Once){Once=true;
-                    std::unordered_map<std::string,int> Counts;
-                    for(int I=0;I<TUObjectArray::Num();++I){auto Obj=(UObject*)TUObjectArray::GetObjectByIndex(I);if(!Obj||!Obj->Class||Obj->IsDefaultObject())continue;
-                        auto N=std::string(Obj->Class->Name.ToString().c_str());std::string Low;for(char c:N)Low+=char(tolower((unsigned char)c));
-                        if(Low.find("poi")!=std::string::npos||Low.find("discover")!=std::string::npos||Low.find("location")!=std::string::npos)Counts[N]++;}
-                    for(auto& Pair:Counts){char L3[200];snprintf(L3,sizeof(L3),"discovery: candidate class %s x%d\n",Pair.first.c_str(),Pair.second);AppendBotLog(L3);}}}
-            }
-            char L[200];snprintf(L,sizeof(L),"discovery: %d discoverable places\n",int(Places.size()));AppendBotLog(L);
-            if(Places.empty())return;
+        if(ScanWorld!=World){ScanWorld=World;Places.clear();Players.clear();Rescan=0;Scans=0;}
+        // Volumes can stream in after the first pass, so look again a few times.
+        if(--Rescan<=0 && (Places.empty() || Scans<6)){
+            Rescan=10;++Scans;
+            const size_t Before=Places.size();
+            ScanDiscoverablePlaces(World,Places);
+            if(Places.size()!=Before){++Generation;
+                char L[200];snprintf(L,sizeof(L),"discovery: %d discoverable places (exploration %s)\n",int(Places.size()),Exploration?"on":"off");AppendBotLog(L);}
         }
         if(Places.empty())return;
         static auto ArrayStruct=FindStruct("PoiDiscoverabilityDataArray");static auto EntryStruct=FindStruct("PoiDiscoverabilityDataEntry");
@@ -11687,7 +11663,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
             auto Rep=(SDK::FFastArraySerializer*)((uint8*)Comp+DataOff);
             auto& Items=GetFromOffset<TArray<uint8>>(Comp,DataOff+EntriesOff);
             auto& Me=Players[Comp];
-            auto FindEntry=[&](int32 Tag)->uint8*{for(int I=0;I<Items.Num();++I){auto E=&Items.Get(I,EntrySize);if(((FName*)(E+TagOff))->ComparisonIndex==Tag)return E;}return nullptr;};
+            auto FindEntry=[&](const FName& Tag)->uint8*{for(int I=0;I<Items.Num();++I){auto E=&Items.Get(I,EntrySize);if(*(FName*)(E+TagOff)==Tag)return E;}return nullptr;};
             // Every pass: mark everything already in the player's discovery list discovered. Chapter 2 Season 2
             // fills DiscoveredData with its real location entries after our initial seed (and with tags we may not
             // have matched from the POI volumes, so the map still showed "???"), so flipping all existing entries
@@ -11696,10 +11672,13 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
              for(int I=0;I<Items.Num();++I){auto E=&Items.Get(I,EntrySize);
                  if(!E[FlagOff]){E[FlagOff]=1;if(InitialOff!=uint32(-1))E[InitialOff]=1;if(VisitOff!=uint32(-1)&&E[VisitOff]<1)E[VisitOff]=1;Rep->MarkItemDirty(*(SDK::FFastArraySerializerItem*)E);FlippedAny=true;}}
              if(FlippedAny)PC->ForceNetUpdate();}
-            if(!Me.Filled){
+            if(!Me.Loaded){
                 if(Me.File.empty())Me.File=SyndicateDiscoveryFile(PS);
                 if(Me.File.empty() && ++Me.Tries<20)continue; // the player's name arrives a moment after they join
                 if(!Me.File.empty()){std::ifstream In(Me.File);std::string Line;while(std::getline(In,Line)){while(!Line.empty() && (Line.back()=='\r'||Line.back()==' '))Line.pop_back();if(!Line.empty())Me.Found.insert(Line);}}
+                Me.Loaded=true;
+            }
+            if(Me.Generation!=Generation){
                 int Added=0,Known=0;
                 // (A native SetDiscoverStatusByTag call was tried here to resolve names on 12.50, but it crashed the
                 // server - EXCEPTION_ACCESS_VIOLATION while building the tag string - so it was removed. The direct
@@ -11708,8 +11687,9 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                 for(auto& P:Places){
                     // Exploration: places start hidden unless this player found them before.
                     const bool Already = Me.Found.count(P.Tag.ToString().c_str())>0;
-                    const bool Done = !Exploration || Already;Known+=Already;
-                    if(auto E=FindEntry(P.Tag.ComparisonIndex)){if(Done && !E[FlagOff]){E[FlagOff]=1;Rep->MarkItemDirty(*(SDK::FFastArraySerializerItem*)E);}continue;}
+                    const bool Done = !Exploration || Already;
+                    if(auto E=FindEntry(P.Tag)){if(Done && !E[FlagOff]){E[FlagOff]=1;if(InitialOff!=uint32(-1))E[InitialOff]=1;Rep->MarkItemDirty(*(SDK::FFastArraySerializerItem*)E);}continue;}
+                    Known+=Already;
                     std::vector<uint8> New(size_t(EntrySize),0);
                     auto Head=(SDK::FFastArraySerializerItem*)New.data();Head->ReplicationID=-1;Head->ReplicationKey=-1;Head->MostRecentArrayReplicationKey=-1;
                     *(FName*)(New.data()+TagOff)=P.Tag;New[FlagOff]=Done;
@@ -11718,7 +11698,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                 }
                 // (The game's DiscoverAllPois/Landmarks/Areas cheat calls were removed: the HUD went missing in the
                 // matches that used them.)
-                Me.Filled=true;PC->ForceNetUpdate();
+                Me.Generation=Generation;PC->ForceNetUpdate();
                 char L[200];snprintf(L,sizeof(L),"discovery: player list filled with %d places (%d already found in earlier matches, %d entries now)\n",Added,Known,Items.Num());AppendBotLog(L);
             }
             if (!Exploration) continue; // non-exploration: everything is already discovered
@@ -11726,16 +11706,16 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
             auto Where=Pawn->K2_GetActorLocation();
             for(auto& P:Places){
                 auto Name=std::string(P.Tag.ToString().c_str());if(Me.Found.count(Name))continue;
-                auto Owner=P.Owner.Get();if(!Owner || Owner->bActorIsBeingDestroyed)continue;
+                auto Volume=P.Volume.Get();if(!Volume || Volume->bActorIsBeingDestroyed)continue;
                 bool Inside=P.HasBox?(fabs(double(Where.X-P.At.X))<=double(P.Extent.X) && fabs(double(Where.Y-P.At.Y))<=double(P.Extent.Y))
                     :(FlatDistance(Where,P.At)<double(P.Extent.X));
                 if(!Inside)continue;
                 Me.Found.insert(Name);
                 bool Native=false;
-                if(auto E=FindEntry(P.Tag.ComparisonIndex)){Native=E[FlagOff]!=0;if(!E[FlagOff] || (VisitOff!=uint32(-1) && E[VisitOff]==0)){E[FlagOff]=1;if(VisitOff!=uint32(-1) && E[VisitOff]<255)++E[VisitOff];Rep->MarkItemDirty(*(SDK::FFastArraySerializerItem*)E);}}
+                if(auto E=FindEntry(P.Tag)){Native=E[FlagOff]!=0;if(!E[FlagOff] || (VisitOff!=uint32(-1) && E[VisitOff]==0)){E[FlagOff]=1;if(VisitOff!=uint32(-1) && E[VisitOff]<255)++E[VisitOff];Rep->MarkItemDirty(*(SDK::FFastArraySerializerItem*)E);}}
                 PC->ForceNetUpdate();
                 if(!Me.File.empty()){std::string All;for(auto& F:Me.Found){All+=F;All+="\n";}SyndicateIO::Write(Me.File,All,true);}
-                char L[300];snprintf(L,sizeof(L),"discovery: discovered %s (%s; game's own call %s it)\n",Name.c_str(),std::string(P.Objective.ToString().c_str()).c_str(),Native?"set":"did not set");AppendBotLog(L);
+                char L[300];snprintf(L,sizeof(L),"discovery: discovered %s (game's own call %s it)\n",Name.c_str(),Native?"set":"did not set");AppendBotLog(L);
             }
         }
     }
