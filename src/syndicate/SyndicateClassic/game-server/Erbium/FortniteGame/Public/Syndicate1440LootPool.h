@@ -74,9 +74,11 @@ inline bool Syndicate1440LootType(std::string_view Name)
         || Name.rfind("EID_", 0) == 0;
 }
 
+inline bool Syndicate1440VaultedItem(std::string_view Name);
+
 inline bool Syndicate1440LootAllowed(std::string_view Name)
 {
-    return !Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name);
+    return !Syndicate1440VaultedItem(Name) && (!Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name));
 }
 
 // Event/boss-only 14.40 items live in their own event/POI tables, not the standard pool.
@@ -108,7 +110,8 @@ inline bool Syndicate1440BotLootItem(std::string_view Name)
 // by SetupLDSForPackage so missing event item names are visible in live runs.
 inline bool Syndicate1440SpecialGroupAllowed(std::string_view Name)
 {
-    return !Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name) || Syndicate1440EventItem(Name);
+    return !Syndicate1440VaultedItem(Name)
+        && (!Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name) || Syndicate1440EventItem(Name));
 }
 
 // Vaulted / old-Chapter items that must never roll in Chapter 2 Season 4, even from special POI or
@@ -162,6 +165,5 @@ inline bool Syndicate1440KnownSpecialLootGroup(std::string_view Group)
 // Single row-filter decision shared by the live loot path and the unit tests.
 inline bool Syndicate1440LootRowAllowed(std::string_view Name, bool Standard)
 {
-    if (Syndicate1440VaultedItem(Name)) return false;
     return Standard ? Syndicate1440LootAllowed(Name) : Syndicate1440SpecialGroupAllowed(Name);
 }

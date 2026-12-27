@@ -9269,7 +9269,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
             auto Piece=(ABuildingSMActor*)A;
             if(Piece->bDestroyed || Piece->Team==B.State->TeamIndex)continue;
             auto Name=std::string(A->Class->Name.ToString().c_str());
-            if(Name.find("Spike")==std::string::npos && Name.find("Electric")==std::string::npos && Name.find("Damage")==std::string::npos)continue;
+            if(Name.find("Spike")==std::string::npos && Name.find("Electric")==std::string::npos && Name.find("Damage")==std::string::npos && Name.find("FrostedTips")==std::string::npos)continue;
             auto T=A->K2_GetActorLocation();
             if(FlatDistance(P,T)>240 || fabs(P.Z-T.Z)>300)continue;
             const uint64 Key=(uint64(uintptr_t(A))<<16)^uint64(uintptr_t(B.Pawn));
@@ -13141,6 +13141,7 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
         if(!B.PawnRef.Get() || !V.PawnRef.Get()){AppendBotLog("SKILLTEST FAIL missing pawn\n");Stage=3;return true;}
         if(Stage==0){Wait+=DT;if(Wait<10)return true;
             if(GetEnvironmentVariableW(L"TILTED_PAD_TEST",nullptr,0)){
+                const bool PadsExpected=!SyndicateIs1440Patch(VersionInfo.FortniteVersion);
                 int Directional=0,Jump=0,AmmoPads=0;bool Spawned[2]{};srand(1337);
                 for(int I=0;I<1000;++I){TArray<FFortItemEntry*> Drops;UFortLootPackage::ChooseLootForContainer(Drops,FName(I<500?L"Loot_AthenaTreasure":L"Loot_AthenaAmmoLarge"));
                     for(auto Entry:Drops){auto Def=Entry->ItemDefinition;std::string Name=Def?Def->Name.ToString().c_str():"";int Kind=Name=="TID_Floor_Player_Jump_Pad_Free_Direction_Athena"?0:Name=="TID_Floor_Player_Jump_Pad_Athena"?1:-1;
@@ -13149,9 +13150,10 @@ for(auto T=(const UStruct*)V->Class;T;T=T->GetSuper())Dump(T);
                         free(Entry);
                     }Drops.Free();}
                 int PadRolls=0;bool PadStable=true;B.HasGun=true;B.bLanded=true;
-                for(int Roll=0;Roll<10;++Roll){B.Supplies.clear();B.LegacyPadRoll=Roll;B.LegacyPadSupplied=false;EnsureBotSupplies(B);int Count=0;for(auto Supply:B.Supplies)if(Supply.first && Supply.first->Name.ToString().find("Player_Jump_Pad")!=std::string::npos)Count+=Supply.second;EnsureBotSupplies(B);int Again=0;for(auto Supply:B.Supplies)if(Supply.first && Supply.first->Name.ToString().find("Player_Jump_Pad")!=std::string::npos)Again+=Supply.second;PadStable=PadStable && Count==Again && Count==(Roll<2?1:0);PadRolls+=Count;}
-                AppendBotLog(PadStable && PadRolls==2?"PADTEST bot supplies 2/10 stable PASS\n":"PADTEST bot supplies FAIL\n");
-                char L[240];snprintf(L,sizeof(L),"PADTEST directional=%d jump=%d ammoPads=%d spawned=%d,%d %s\n",Directional,Jump,AmmoPads,int(Spawned[0]),int(Spawned[1]),Directional>0 && Jump>0 && AmmoPads==0 && Spawned[0] && Spawned[1]?"PASS":"FAIL");AppendBotLog(L);Stage=3;return true;
+                for(int Roll=0;Roll<10;++Roll){B.Supplies.clear();B.LegacyPadRoll=Roll;B.LegacyPadSupplied=false;EnsureBotSupplies(B);int Count=0;for(auto Supply:B.Supplies)if(Supply.first && Supply.first->Name.ToString().find("Player_Jump_Pad")!=std::string::npos)Count+=Supply.second;EnsureBotSupplies(B);int Again=0;for(auto Supply:B.Supplies)if(Supply.first && Supply.first->Name.ToString().find("Player_Jump_Pad")!=std::string::npos)Again+=Supply.second;PadStable=PadStable && Count==Again && Count==(PadsExpected?(Roll<2?1:0):0);PadRolls+=Count;}
+                AppendBotLog(PadStable && PadRolls==(PadsExpected?2:0)?"PADTEST bot supplies stable PASS\n":"PADTEST bot supplies FAIL\n");
+                const bool LootOk=PadsExpected?(Directional>0 && Jump>0 && AmmoPads==0 && Spawned[0] && Spawned[1]):(Directional==0 && Jump==0 && AmmoPads==0 && !Spawned[0] && !Spawned[1]);
+                char L[240];snprintf(L,sizeof(L),"PADTEST directional=%d jump=%d ammoPads=%d spawned=%d,%d %s\n",Directional,Jump,AmmoPads,int(Spawned[0]),int(Spawned[1]),LootOk?"PASS":"FAIL");AppendBotLog(L);Stage=3;return true;
             }
             if(GetEnvironmentVariableW(L"TILTED_CACHE_SCENARIO",nullptr,0)){
                 for(auto Type:{ABuildingSMActor::StaticClass(),ABuildingContainer::StaticClass(),AFortPickupAthena::StaticClass()}){

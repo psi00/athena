@@ -160,6 +160,7 @@ int main() {
     CHECK(!Syndicate1440VaultedItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "normal 14.40 shotgun is not vaulted");
     CHECK(Syndicate1440LootRowAllowed("WID_Shotgun_Combat_Athena_R_Ore_T03", true), "standard row keeps pool item");
     CHECK(!Syndicate1440LootRowAllowed("WID_Pistol_AutoHeavy_Athena_R_Ore_T03", true), "standard row drops old item");
+    CHECK(!Syndicate1440SpecialGroupAllowed("WID_Shotgun_Charge_Athena_R_Ore_T03"), "special filter directly rejects vaulted item");
     CHECK(!Syndicate1440LootRowAllowed("WID_Shotgun_Charge_Athena_R_Ore_T03", false), "special row drops vaulted item");
     CHECK(Syndicate1440LootRowAllowed("WID_HighTower_Tomato_Repulsors", false), "special row keeps event item");
     CHECK(Syndicate1440KnownSpecialLootGroup("Loot_AthenaTreasure_Stark"), "Stark group is known special");
