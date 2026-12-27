@@ -169,7 +169,7 @@ client.on(Events.GuildBanAdd, async (ban) => {
     if (accessToken != -1) {
       let dvid = jwt.decode(
         global.accessTokens
-          .find((i) => i.accountId == targetUser.accountId)
+          .find((i) => i.accountId == userData.accountId)
           .token.replace("eg1~", "")
       ).dvid;
       let file = fs.readFileSync("hwid.json").toString();

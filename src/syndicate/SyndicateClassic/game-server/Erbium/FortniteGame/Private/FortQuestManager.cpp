@@ -252,6 +252,11 @@ void ProgressQuest(UFortQuestManager* _this, AFortPlayerControllerAthena* Player
 
     auto AcheivedCount = QuestObjective->AchievedCount;
 
+    // Stats like damage come in steps, so stop exactly at the goal: past it the quest never completes.
+    const int Remaining = QuestObjective->RequiredCount - AcheivedCount;
+    if (Remaining > 0 && Count > Remaining)
+        Count = Remaining;
+
     bool bAllObjectivesCompleted = AcheivedCount + Count == QuestObjective->RequiredCount;
 
     if (bAllObjectivesCompleted)

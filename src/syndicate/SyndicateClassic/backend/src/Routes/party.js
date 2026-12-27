@@ -236,7 +236,7 @@ app.patch(
     const deleted = req.body?.delete && typeof req.body.delete === "object" ? req.body.delete : {};
     const updated = req.body?.update && typeof req.body.update === "object" ? req.body.update : {};
 
-    for (const prop of Object.keys(deleted)) {
+    for (const prop of Array.isArray(deleted) ? deleted : Object.keys(deleted)) {
       delete member.meta[prop];
     }
 
@@ -320,6 +320,9 @@ app.delete(
       return;
     }
 
+    // Promotes the next member when the captain left, also without squad assignments.
+    const captain = getCaptain(party);
+
     const assignmentKey = party.meta["Default:RawSquadAssignments_j"]
       ? "Default:RawSquadAssignments_j"
       : "RawSquadAssignments_j";
@@ -345,7 +348,6 @@ app.delete(
     }
 
     party.meta[assignmentKey] = JSON.stringify(rsa);
-    const captain = getCaptain(party);
 
     party.updated_at = new Date().toISOString();
     global.parties[req.params.pid] = party;
@@ -542,9 +544,9 @@ app.post(
   async (req, res) => {
     const memory = Utils.GetVersion(req);
 
-    const existingIndex = pings
-      .filter((p) => p.sent_to === req.params.accountId)
-      .findIndex((p) => p.sent_by === req.params.pingerId);
+    const existingIndex = pings.findIndex(
+      (p) => p.sent_to === req.params.accountId && p.sent_by === req.params.pingerId
+    );
 
     if (existingIndex !== -1) {
       pings.splice(existingIndex, 1);
@@ -581,9 +583,9 @@ app.delete(
   "/party/api/v1/Fortnite/user/:accountId/pings/:pingerId",
   verifyToken,
   async (req, res) => {
-    const existingIndex = pings
-      .filter((p) => p.sent_to === req.params.accountId)
-      .findIndex((p) => p.sent_by === req.params.pingerId);
+    const existingIndex = pings.findIndex(
+      (p) => p.sent_to === req.params.accountId && p.sent_by === req.params.pingerId
+    );
 
     if (existingIndex !== -1) {
       pings.splice(existingIndex, 1);
@@ -775,9 +777,9 @@ app.post(
     const party = global.parties[req.params.pid];
     if (!party) return createPartyNotFoundError(req.params.pid, res);
 
-    const existingIndex = party.invites
-      .filter((invite) => invite.sent_to === req.params.accountId)
-      .findIndex((invite) => invite.sent_by === req.user.accountId);
+    const existingIndex = party.invites.findIndex(
+      (invite) => invite.sent_to === req.params.accountId && invite.sent_by === req.user.accountId
+    );
 
     if (existingIndex !== -1) {
       party.invites.splice(existingIndex, 1);
@@ -823,9 +825,9 @@ app.post(
     });
 
     if (req.query.sendPing === "true") {
-      const existingPingIndex = pings
-        .filter((p) => p.sent_to === req.params.accountId)
-        .findIndex((p) => p.sent_by === req.user.accountId);
+      const existingPingIndex = pings.findIndex(
+        (p) => p.sent_to === req.params.accountId && p.sent_by === req.user.accountId
+      );
 
       if (existingPingIndex !== -1) {
         pings.splice(existingPingIndex, 1);

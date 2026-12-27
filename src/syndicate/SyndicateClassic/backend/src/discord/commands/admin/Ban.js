@@ -56,7 +56,7 @@ export async function execute(interaction) {
         $set: { banned: true },
       });
 
-      if (updateResult.nModified > 0) {
+      if (updateResult.modifiedCount > 0) {
         console.log(
           `Successfully banned user: ${targetUser.username} - Reason: ${reason}`
         );
@@ -98,6 +98,9 @@ export async function execute(interaction) {
       console.log(msg);
     }
   }
+
+  // Not found, nothing to change, or the update failed: say so instead of reporting success.
+  if (msg) return interaction.editReply({ content: msg });
 
   const embed = new EmbedBuilder()
     .setTitle("Account banned")
