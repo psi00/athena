@@ -231,10 +231,25 @@ namespace {
         if (Down && HitLogs++ < 4) Log("padkey probe: IsInputKeyDown returned true");
         return Down;
     }
+    // Counts game frames: the world clock moves once per frame, while several scans can run within one.
+    volatile LONG FrameSeq = 0;
+    void CountFrame(UObject* World) {
+        static UObject* Statics = nullptr;
+        static UFunction* Fn = nullptr;
+        static float Last = -1.f;
+        static ULONGLONG LastAt = 0;
+        if (!Fn) if (auto Class = FindClass("GameplayStatics")) { Statics = Class->GetDefaultObj(); Fn = Statics ? Statics->GetFunction("GetRealTimeSeconds") : nullptr; }
+        const ULONGLONG Now = GetTickCount64();
+        const float Time = Fn && World ? Statics->Call<float>(Fn, World) : 0.f;
+        if (Fn && World ? Time == Last : Now - LastAt < 34) return; // no clock: assume 30 fps
+        Last = Time; LastAt = Now;
+        InterlockedIncrement(&FrameSeq);
+    }
     void TurboScan() {
         if (!TurboOn && !EditOn && !ResetOn) { InBuildMode = 0; InEditTool = 0; PublishBuildMode(0); InterlockedIncrement(&ScanSeq); PublishScanGen(); return; }
         bool Build = false, Edit = false;
         auto World = UWorld::GetWorld();
+        if (EditOn || ResetOn) CountFrame((UObject*)World);
         auto Instance = World ? World->OwningGameInstance : nullptr;
         if (Instance) for (auto Player : Instance->LocalPlayers) {
             if (Player) UpdateNativeConfirmOn((UObject*)Player);
@@ -446,6 +461,39 @@ namespace {
         while (ScanSeq - Start < Passes) { if (GetTickCount64() >= Until) return false; Sleep(2); }
         return true;
     }
+    // Asks the game thread for a scan now instead of at the next regular one, one request at a time.
+    void PostScan() {
+        static LONG Asked = -1;
+        static ULONGLONG AskedAt = 0;
+        const LONG Seq = ScanSeq; const ULONGLONG Now = GetTickCount64();
+        if (!GameWindow || (Asked == Seq && Now - AskedAt < 50)) return;
+        Asked = Seq; AskedAt = Now;
+        PostMessageW(GameWindow, ApplyMessage, 0, 0);
+    }
+    // The reset bind and the edit key, watched also while this thread waits, so a quick press is never missed.
+    constexpr ULONGLONG ResetKeepMs = 400;
+    bool ResetKeyHeld = false;
+    ULONGLONG ResetPressedAt = 0, EditKeyDownAt = 0;
+    void PollReset() {
+        const ULONGLONG Now = GetTickCount64();
+        const bool EditDown = (GetAsyncKeyState(int(EditKeyCode)) & 0x8000) != 0;
+        if (EditDown) EditKeyDownAt = Now;
+        const bool Down = (GetAsyncKeyState(int(ResetKeyCode)) & 0x8000) != 0;
+        // The reset bind is also aim: outside an edit it only counts right after the edit key.
+        if (Down && !ResetKeyHeld && ResetOn && (InEditTool || (EditKeyDownAt && Now - EditKeyDownAt < ResetKeepMs))) ResetPressedAt = Now;
+        ResetKeyHeld = Down;
+    }
+    void EditSleep(DWORD Ms) { PollReset(); Sleep(Ms); }
+    // Waits until the game has started Frames new frames (or MaxMs passed). Two frames are enough for the game to
+    // have handled any input sent before the call; at 200 fps that is about 10 ms.
+    bool WaitForFrames(LONG Frames, DWORD MaxMs) {
+        const LONG Start = FrameSeq; const ULONGLONG Until = GetTickCount64() + MaxMs;
+        while (FrameSeq - Start < Frames) { if (GetTickCount64() >= Until) return false; PostScan(); EditSleep(1); }
+        return true;
+    }
+    // A fresh press of the reset bind, sent at once. The bind may still be held from the real press, so it is let
+    // go first; the game sees a new press either way.
+    void SendReset(LONG Vk) { SendButtonEvent(Vk, true); SendButtonEvent(Vk, false); SendButtonEvent(Vk, true); ResetKeyHeld = false; }
     bool EditKeyHeld = false, EditOpenedByPress = false, EditPickedTile = false, SelectHeld = false, SelectInEdit = false;
     ULONGLONG EditIgnoreUntil = 0;
     static int EditLogs = 0; // edit lines in the log (shared cap, so a long session still shows what happened)
@@ -455,14 +503,14 @@ namespace {
     // edit mode again and leave you stuck in it. After the press, check that the edit closed; a press the game
     // dropped (a hitch, a low frame rate) is sent once more, so you are never left holding the edit tool.
     bool ConfirmEdit(LONG Vk, const char* Why) {
-        WaitForScans(2, 120);
+        WaitForFrames(2, 120); // the game has handled your release (or the reset) by then
         if (!InEditTool) { EditLog("edit on release: the edit was already closed, no confirm sent"); return false; }
         SendButtonPress(Vk);
-        EditIgnoreUntil = GetTickCount64() + 150;
+        EditIgnoreUntil = GetTickCount64() + 30;
         EditLog(Why);
         for (int Try = 0; Try < 2; ++Try) {
             const ULONGLONG Until = GetTickCount64() + 500;
-            while (InEditTool && GetTickCount64() < Until) Sleep(4);
+            while (InEditTool && GetTickCount64() < Until) { PostScan(); EditSleep(4); }
             if (!InEditTool) return true;
             // Still in edit after half a second. Only trust that on fresh scans, and never press for you while you
             // are pressing the edit key or select yourself.
@@ -470,7 +518,7 @@ namespace {
             if ((GetAsyncKeyState(int(Vk)) & 0x8000) || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return true;
             if (Try == 1) { EditLog("edit on release: the edit stayed open after two confirms; left as it is"); return false; }
             SendButtonPress(Vk);
-            EditIgnoreUntil = GetTickCount64() + 150;
+            EditIgnoreUntil = GetTickCount64() + 30;
             EditLog("edit on release: the game missed the confirm, pressed the edit key again");
         }
         return true;
@@ -487,57 +535,35 @@ namespace {
             const bool Confirm = SelectInEdit && InEditTool && !EditKeyDown;
             SelectInEdit = false;
             if (!Confirm) return;
-            Sleep(40); // let the game take the tile stroke first
             ConfirmEdit(Vk, "edit on release: confirmed (select let go)");
         }
     }
-    // Reset on release: pressing the reset bind resets the aimed build straight to a full piece. If edit is not
-    // open yet, the edit key is held down to open it, the reset button is pressed, then edit is released/confirmed.
-    // If edit is already open, the reset is pressed and immediately confirmed. No tile selection is involved.
-    bool ResetKeyHeld = false, ResetOpenedEdit = false;
-    int ResetStage = 0; // 1 opening edit, 2 reset pressed (wait beat), 3 confirm
-    ULONGLONG ResetStageAt = 0, ResetStageUntil = 0;
-    void ResetTick(ULONGLONG Now, bool GameInput) {
-        if (!ResetOn || !GameInput) {
-            if (ResetOpenedEdit) SendButtonEvent(EditKeyCode, true);
-            ResetKeyHeld = false; ResetStage = 0; ResetOpenedEdit = false;
-            return;
-        }
-        const LONG Rk = ResetKeyCode;
-        const LONG Ev = EditKeyCode;
-        const bool RDown = (GetAsyncKeyState(int(Rk)) & 0x8000) != 0;
-        const bool Active = ResetStage != 0 || Now < EditIgnoreUntil;
-        if (RDown) {
-            if (!ResetKeyHeld) {
-                ResetKeyHeld = true;
-                if (!Active && InEditTool) {
-                    EditIgnoreUntil = Now + 300;
-                    SendButtonPress(Rk);
-                    ResetStage = 2; ResetOpenedEdit = false; ResetStageAt = GetTickCount64() + 20;
-                    EditLog("reset on release: resetting the open edit");
-                }
-            }
-        } else ResetKeyHeld = false;
-        if (ResetStage == 2 && Now >= ResetStageAt) {
-            if (ResetOpenedEdit) SendButtonEvent(Ev, true);
-            ResetOpenedEdit = false;
-            ResetStage = 3; ResetStageAt = GetTickCount64() + 40;
-        } else if (ResetStage == 3 && Now >= ResetStageAt) {
-            ResetStage = 0;
-            if (InEditTool) ConfirmEdit(Ev, "reset on release: build reset and confirmed");
-            EditIgnoreUntil = GetTickCount64() + 200;
-        }
+    // Reset on release: pressing the reset bind while editing resets the piece and confirms it right away. A press
+    // made while the edit is still opening, or while an earlier confirm is going through, is kept for a moment and
+    // runs as soon as the edit is up.
+    void ResetTick(ULONGLONG Now) {
+        if (!ResetOn) { ResetPressedAt = 0; return; }
+        if (!ResetPressedAt) return;
+        if (Now - ResetPressedAt > ResetKeepMs) { ResetPressedAt = 0; return; }
+        // InEditTool can still describe the edit that was just closed: only act on a reading from a new frame.
+        if (!InEditTool) { PostScan(); return; }
+        if (!WaitForFrames(1, 60) || !InEditTool) return;
+        ResetPressedAt = 0;
+        SendReset(ResetKeyCode);
+        ConfirmEdit(EditKeyCode, "reset on release: build reset and confirmed");
+        // The reset confirmed this edit, so letting go of the edit key or select must not confirm again.
+        EditOpenedByPress = false; SelectInEdit = false;
     }
     // Its own thread, every 4 ms (a key press is never shorter than that).
     void EditTick() {
         const ULONGLONG Now = GetTickCount64();
         if (!GameHasInput()) {
-            if (ResetOpenedEdit) SendButtonEvent(EditKeyCode, true);
             EditKeyHeld = false; SelectHeld = false; SelectInEdit = false;
-            ResetKeyHeld = false; ResetStage = 0; ResetOpenedEdit = false;
+            ResetKeyHeld = false; ResetPressedAt = 0; EditKeyDownAt = 0;
             return;
         }
-        ResetTick(Now, true);
+        PollReset();
+        ResetTick(Now);
         if (!EditOn) { EditKeyHeld = false; SelectHeld = false; SelectInEdit = false; return; }
         if (Now < EditIgnoreUntil) return; // our own confirm press is going through
         const LONG Vk = EditKeyCode;
@@ -561,12 +587,12 @@ namespace {
                 while (!InEditTool && GetTickCount64() < Until) {
                     if (GetAsyncKeyState(int(Vk)) & 0x8000) return; // pressed again: that press is handled on its own
                     if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) EditPickedTile = true;
-                    Sleep(4);
+                    if (ResetPressedAt) return; // reset pressed while the edit opens: the reset confirms it
+                    EditSleep(4);
                 }
                 if (!InEditTool) { EditLog("edit on release: key let go but the edit tool never came up (not looking at your build, or a different edit key in Fortnite)"); return; }
             }
             if (EditPickedTile || EditAnyTile) {
-                Sleep(40); // let the game handle your own release first
                 ConfirmEdit(Vk, EditPickedTile ? "edit on release: confirmed" : "edit on release: confirmed (no tile picked)");
             }
         }
