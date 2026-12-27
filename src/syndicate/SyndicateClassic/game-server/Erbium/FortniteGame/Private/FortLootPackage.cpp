@@ -207,10 +207,10 @@ static void SyndicateBuildChapter2Pool()
     if (VersionInfo.FortniteVersion < 11 || LootPackageMap.empty() || TierDataMap.empty() || Stable >= 3 || GetTickCount64() < NextWalk) return;
     NextWalk = GetTickCount64() + 10000;
     const size_t Before = SyndicateChapter2Pool.size();
-    std::unordered_set<int32> Visited; std::string Groups;
+    std::unordered_set<int64> Visited; std::string Groups;
     std::function<void(FName)> Visit = [&](FName Package) {
-        if (!Visited.insert(Package.ComparisonIndex).second) return;
-        auto Found = LootPackageMap.find(Package.ComparisonIndex); if (Found == LootPackageMap.end()) return;
+        if (!Visited.insert(SyndicateLootKey(Package)).second) return;
+        auto Found = LootPackageMap.find(SyndicateLootKey(Package)); if (Found == LootPackageMap.end()) return;
         for (auto Row : Found->second)
         {
             if (!Row || Row->Weight <= 0) continue;
@@ -392,7 +392,7 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 {
 	TArray<FFortLootPackageData*> LPGroups{};
 
-	for (auto const& Val : LootPackageMap[Package.ComparisonIndex])
+	for (auto const& Val : LootPackageMap[SyndicateLootKey(Package)])
 	{
 		if (!Val)
 			continue;
@@ -654,7 +654,7 @@ void UFortLootPackage::ChooseLootForContainer(TArray<FFortItemEntry*>& LootDrops
 {
 	TArray<FFortLootTierData*> TierDataGroups{};
 	
-	for (auto const& Val : TierDataMap[TierGroup.ComparisonIndex])
+	for (auto const& Val : TierDataMap[SyndicateLootKey(TierGroup)])
 		if (LootTier == -1 ? true : LootTier == Val->LootTier)
 			TierDataGroups.Add(Val);
 
@@ -707,7 +707,7 @@ void UFortLootPackage::ChooseLootForContainer(TArray<FFortItemEntry*>& LootDrops
 	}
 
 	int SumWeights = 0;
-	std::unordered_map<int, int> WeightMap;
+	std::map<int, int> WeightMap;
 
 	for (int i = 0; i < LootTierData->LootPackageCategoryWeightArray.Num(); i++)
 	{
@@ -724,17 +724,7 @@ void UFortLootPackage::ChooseLootForContainer(TArray<FFortItemEntry*>& LootDrops
 			auto RandomValue = (float)rand() / 32767.f;
 			auto RandomWeight = (int)std::floor(RandomValue * SumWeights);
 
-			int Category = -1;
-			for (auto& [DropCategory, Weight] : WeightMap)
-			{
-				if (RandomWeight <= Weight && RandomWeight <= LootTierData->NumLootPackageDrops)
-				{
-					Category = DropCategory;
-					break;
-				}
-
-				RandomWeight -= Weight;
-			}
+			int Category = SyndicateLootRoll::PickCategory(WeightMap, RandomWeight);
 
 			if (Category != -1)
 			{
@@ -814,6 +804,21 @@ void SyndicatePickLootDrops(TArray<FFortItemEntry*>& LootDrops, FName TierGroup,
 		printf("[SyndicateLoot] PickLootDrops tier=%s (asked %s) items=%d\n", Tier.c_str(), TierGroup.ToString().c_str(), LootDrops.Num());
 }
 
+static bool SyndicateHasLootRows(FName TierGroup)
+{
+	auto Found = TierDataMap.find(SyndicateLootKey(TierGroup));
+	if (Found == TierDataMap.end())
+		return false;
+
+	for (auto Tier : Found->second)
+		if (Tier && Tier->Weight > 0)
+			return true;
+
+	return false;
+}
+
+static int SyndicateFloorSpots = 0, SyndicateFloorSpotsWithLoot = 0;
+
 bool UFortLootPackage::SpawnLootHook(ABuildingContainer* Container)
 {
 	if (Container->bAlreadySearched)
@@ -871,31 +876,47 @@ bool UFortLootPackage::SpawnLootHook(ABuildingContainer* Container)
 	// Some themed containers (Season X Tilted Town, event chests) use tier groups
 	// with no loot rows in this build. Fall back to the standard chest/ammo tables
 	// instead of opening empty.
+	std::string Tier = RealTierGroup.ToString().c_str();
+	std::string Kind = Container->Class->Name.ToString().c_str();
+	const bool FloorSpot = Kind.find("FloorLoot") != std::string::npos;
 	if (LootDrops.Num() == 0)
 	{
 		static std::unordered_set<std::string> Reported;
-		std::string Tier = RealTierGroup.ToString().c_str();
-		std::string Kind = Container->Class->Name.ToString().c_str();
 		bool Ammo = Tier.find("Ammo") != std::string::npos || Kind.find("Ammo") != std::string::npos;
 		bool Chest = !Ammo && (Tier.find("Treasure") != std::string::npos || Tier.find("Chest") != std::string::npos || Kind.find("Chest") != std::string::npos || Kind.find("Treasure") != std::string::npos);
 		// Floor loot: some builds (notably the 12.50 Dev Kit) ship no rows for Loot_AthenaFloorLoot, so
 		// the floor spawners (Tiered_Athena_FloorLoot_*_C) came up empty and the map had nothing on the
 		// ground. Fall back to the standard chest table so the floor at least has weapons/consumables
-		// rather than nothing; only ever runs when the floor tier is genuinely empty.
+		// rather than nothing. When the build has floor rows, an empty roll is part of the table (that spot has
+		// no loot this match) and must stay empty, or the floor fills up with chest loot.
 		bool Floor = !Ammo && !Chest && (Tier.find("FloorLoot") != std::string::npos || Kind.find("FloorLoot") != std::string::npos);
+		const bool HasRows = SyndicateHasLootRows(RealTierGroup);
+		const bool FallBack = SyndicateLootRoll::ShouldFallBack(Ammo || Chest, Floor, HasRows);
 		if (Reported.insert(Tier + "|" + Kind).second)
-			printf("[SyndicateLoot] no loot rows for tier=%s container=%s; %s\n", Tier.c_str(), Kind.c_str(), Ammo ? "using ammo box loot" : Chest ? "using chest loot" : Floor ? "using chest loot (floor fallback)" : "left empty");
+			printf("[SyndicateLoot] %s for tier=%s container=%s; %s\n", HasRows ? "empty roll" : "no loot rows", Tier.c_str(), Kind.c_str(), !FallBack ? "left empty" : Ammo ? "using ammo box loot" : Chest ? "using chest loot" : "using chest loot (floor fallback)");
 		static auto FallbackChest = FName(L"Loot_AthenaTreasure");
 		static auto FallbackAmmo = FName(L"Loot_AthenaAmmoLarge");
-		if (Ammo || Chest || Floor)
+		if (FallBack)
 			UFortLootPackage::ChooseLootForContainer(LootDrops, Ammo ? FallbackAmmo : FallbackChest, -1, GameMode->GameState->WorldLevel, Container);
 	}
 
+	if (FloorSpot)
+	{
+		++SyndicateFloorSpots;
+		if (LootDrops.Num() > 0)
+			++SyndicateFloorSpotsWithLoot;
+	}
+
+	std::string Items;
 	for (auto& LootDrop : LootDrops)
 	{
+		if (!FloorSpot && LootDrop->ItemDefinition)
+			Items += " " + std::string(LootDrop->ItemDefinition->Name.ToString().c_str()) + "x" + std::to_string(LootDrop->Count);
 		AFortInventory::SpawnPickup(Container, *LootDrop);
 		free(LootDrop);
 	}
+	if (!FloorSpot)
+		printf("[SyndicateLoot] opened %s tier=%s:%s\n", Kind.c_str(), Tier.c_str(), Items.empty() ? " nothing" : Items.c_str());
 	LootDrops.Free();
 
 	Container->bAlreadySearched = true;
@@ -998,6 +1019,8 @@ void UFortLootPackage::SpawnFloorLootForContainer(const UClass* ContainerType)
 		}
 	}
 
+	if (Containers.Num() > 0)
+		printf("[SyndicateLoot] floor loot: %d of %d spots have items\n", SyndicateFloorSpotsWithLoot, SyndicateFloorSpots);
 	Containers.Free();
 }
 
@@ -1071,31 +1094,38 @@ void OnAuthorityRandomUpgradeApplied(ABuildingContainer* Container, FName& Upgra
 	if (!Container->HasChosenRandomUpgrade()) // 15.10 what
 		return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
 
-	auto ChosenRandomUpgrade = Container->ChosenRandomUpgrade;
-
+	const int Chosen = Container->ChosenRandomUpgrade;
+	auto ClassData = Container->HasAlternateMeshes() ? nullptr : Container->GetClassData();
+	TArray<FTierMeshSets>* MeshSets = nullptr;
 	if (Container->HasAlternateMeshes())
+		MeshSets = &Container->GetAlternateMeshes();
+	else if (ClassData)
+		MeshSets = &ClassData->GetAlternateMeshes();
+	const bool HasMesh = MeshSets && Chosen >= 0 && Chosen < MeshSets->Num();
+
+	if (HasMesh)
 	{
-		if (ChosenRandomUpgrade < 0 || ChosenRandomUpgrade >= Container->AlternateMeshes.Num())
-			return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
-
-		auto& AlternateMeshSet = Container->AlternateMeshes[ChosenRandomUpgrade];
-
-		Container->ReplicatedLootTier = AlternateMeshSet.Tier;
-		Container->OnRep_LootTier();
-	}
-	else
-	{
-		auto ClassData = Container->GetClassData();
-		if (ChosenRandomUpgrade < 0 || ChosenRandomUpgrade >= ClassData->AlternateMeshes.Num())
-			return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
-
-		auto& AlternateMeshSet = ClassData->AlternateMeshes[ChosenRandomUpgrade];
-
-		Container->ReplicatedLootTier = AlternateMeshSet.Tier;
+		Container->ReplicatedLootTier = (*MeshSets)[Chosen].Tier;
 		Container->OnRep_LootTier();
 	}
 
-	return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
+	OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
+
+	// Containers placed on the map start net dormant, so players keep the default look (a Stark chest looks like
+	// a normal one) unless the change is flushed to them.
+	Container->FlushNetDormancy();
+	Container->ForceNetUpdate();
+
+	// One line per kind of upgrade: which look the server picked, and the looks this container has.
+	static std::unordered_set<std::string> Reported;
+	std::string Kind = std::string(Container->Class->Name.ToString().c_str()) + " tier=" + Container->SearchLootTierGroup.ToString().c_str() + " upgrade=" + std::to_string(Chosen);
+	if (Reported.insert(Kind).second)
+	{
+		std::string Looks;
+		for (int i = 0; MeshSets && i < MeshSets->Num(); i++)
+			Looks += " " + std::to_string((*MeshSets)[i].Tier);
+		printf("[SyndicateLoot] container upgrade %s look=%s (looks:%s)\n", Kind.c_str(), HasMesh ? std::to_string((*MeshSets)[Chosen].Tier).c_str() : "unchanged", Looks.c_str());
+	}
 }
 
 void PostUpdate(ABuildingSMActor* BuildingSMActor)
