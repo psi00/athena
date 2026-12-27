@@ -12,7 +12,9 @@ export function ensureSharedWallet(profile){
  for(const [id] of entries)delete items[id];
  items[walletId]={templateId:walletId,quantity:total,attributes};return true;
 }
-export function debitShopWallet(profile,price){
+// Project Snow Extras > Free Item Shop: when the player has it on, item shop purchases (shop=true) cost 0.
+export function debitShopWallet(profile,price,shop=false){
+ if(shop&&profile.stats?.attributes?.snow_free_shop===true)price=0;
  ensureSharedWallet(profile);const wallet=profile.items[walletId],balance=wallet.quantity;
  if(!Number.isSafeInteger(price)||price<0||balance<price)return {ok:false,balance,changes:[]};
  wallet.quantity-=price;

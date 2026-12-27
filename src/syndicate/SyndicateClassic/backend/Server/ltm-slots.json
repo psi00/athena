@@ -1,0 +1,20 @@
+{
+  "Playlist_SolidGold_Solo": {
+    "mode": "solidgoldsquads",
+    "display_name": "Solid Gold Squads",
+    "description": "All weapon drops are Legendary — squads of four battle it out.",
+    "image": "solid-gold.jpg"
+  },
+  "Playlist_50v50": {
+    "mode": "50v50",
+    "display_name": "50v50",
+    "description": "Two teams of fifty battle it out across the island.",
+    "image": "50v50.jpg"
+  },
+  "Playlist_Low_Solo": {
+    "mode": "unvaultedsquads",
+    "display_name": "Unvaulted Squads",
+    "description": "The vault is open — squads fight with weapons and items from past seasons.",
+    "image": "unvaulted-s10.jpg"
+  }
+}

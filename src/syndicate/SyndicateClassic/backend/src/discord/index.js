@@ -38,7 +38,7 @@ export const client = new Client({
   },
 });
 global.discordClient = client;
-global.discordApplication = await Utils.FetchApplication();
+global.discordApplication = await Utils.FetchApplication().catch(() => null);
 client.commands = new Collection();
 const basePath = process.cwd();
 const foldersPath = path.join(basePath, "src", "discord", "commands");
@@ -202,7 +202,7 @@ client.on(Events.GuildBanRemove, async (ban) => {
 
 const discordToken = process.env.DISCORD_TOKEN || process.env.BOT_TOKEN;
 
-if (discordToken) {
+if (discordToken && process.env.SNOW_DISCORD_AUTH === "1") {
   client.login(discordToken).catch((error) => {
     logger.error(`Discord bot failed to login: ${error}`);
   });

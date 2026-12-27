@@ -28,13 +28,12 @@ export function stwHeroes() {
   cache = {stamp, list: [...best.values()].sort((a, b) => a.localeCompare(b)).map(id => ({id, name: heroName(id)}))};
   return cache.list;
 }
-// Save the World heroes come with Unlock all (Edwin, 2026-11-10: the Syndicate launcher has no separate switch).
+// Save the World heroes need the separate "Save the World skins" option under Unlock all.
 // Pre-season to Chapter 2 Season 1 (11.00) since 2026-11-14: the client module registers the hero outfits on every
 // one of those builds (SyndicateStwLocker.inl) and the match server puts the hero on the player on any build.
 // tilted_active_season is the season the player last launched.
 export const stwMaxSeason = 11;
 const stwSeasonOk = attributes => { const s = Number(attributes?.tilted_active_season); return !Number.isFinite(s) || s <= stwMaxSeason; };
-// Unlock all alone is Battle Royale cosmetics only; the heroes need the separate "Save the World skins" option too.
 export const stwSkinsOn = attributes => !!attributes?.tilted_unlock_all && !!attributes?.tilted_stw_skins && stwSeasonOk(attributes);
 // The heroes one old build's locker lists, matching what SyndicateClient.dll registers there: Season 2 (1.11) every hero
 // of its own export (heroes-season-2.json), one per look; Pre-season and Season 1 (1.7.2 / 1.8.2) the bundled list.

@@ -1,6 +1,8 @@
 // Victory cosmetics verified against the installed 4.00 content.
 // Match V-Bucks for legit players: 100 a kill, 1,500 a win (every season, Season X included). Nothing while the Syndicate menu is on (syndicateProgression.js).
 export const vbucksAwards=Object.freeze({kill:100,win:1500,survival:0,match:0,quest:0,quest_delta:0,stats:0,xp:0});
+// Launcher V-Bucks overload: 250 a kill, 2,000 a win while the player has it switched on.
+export const vbuckOverloadAwards=Object.freeze({kill:250,win:2000});
 // Each season's Victory Umbrella is earned by winning a match in that season.
 export const seasonUmbrellas=Object.freeze({2:'Umbrella_Snowflake',3:'Umbrella_PaperParasol',4:'Umbrella_Season_04',5:'Umbrella_Season_05',6:'Umbrella_Season_06',7:'Umbrella_Season_07',8:'Umbrella_Season_08',9:'Umbrella_Season_09',10:'Umbrella_Season_10'});
 export const victoryUmbrellas=Object.freeze(['FounderUmbrella']);

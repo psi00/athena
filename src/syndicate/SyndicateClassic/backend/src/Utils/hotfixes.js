@@ -2,8 +2,9 @@ import dotenv from "dotenv"
 dotenv.config();
 
 const backendName = process.env.BACKEND_NAME;
-// The launcher and friend lobbies connect through startSocialRelay on 70.
-// XMPP_PORT is also used for the relay's internal WebSocket upstream on 7070.
+// The game (16.00 MCP XMPP in particular) reads this from the hotfix at login. XMPP_PORT is only set later, when
+// the backend starts listening, so reading it here gave "ws://127.0.0.1:undefined". The launcher and friend
+// lobbies connect through startSocialRelay on 70, which forwards to the XMPP server on 7070.
 const xmppPort = 70;
 
 export const defaultengine = `

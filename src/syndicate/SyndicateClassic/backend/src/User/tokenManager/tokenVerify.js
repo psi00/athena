@@ -108,8 +108,9 @@ function bannedResponse(res) {
 
 function bearer(req) {
   const header = req.headers["authorization"];
-  if (!header || !header.startsWith("bearer eg1~")) return null;
-  return header.replace("bearer eg1~", "");
+  if (typeof header !== "string") return null;
+  const match = /^\s*bearer\s+eg1~(.+)$/i.exec(header);
+  return match ? match[1].trim() : null;
 }
 
 async function verifyToken(req, res, next) {

@@ -151,7 +151,7 @@ const importRoutes = async (dir) => {
   }
 };
 await importRoutes("Routes");
-app
+const httpServer = app
   .listen(PORT, () => {
     log.backendstart(`Backend started listening on port ${PORT}`);
     process.env.XMPP_PORT="7070";
@@ -163,6 +163,10 @@ app
       process.exit(0);
     } else throw err;
   });
+// Icicle: Node's default 5 s keep-alive raced the game's pooled libcurl connections (reused right as the
+// backend closed them -> ECONNRESET mid-request, e.g. profileToken/verify, and the game hung in matchmaking).
+httpServer.keepAliveTimeout = 120000;
+httpServer.headersTimeout = 121000;
 const loggedUrls = new Set();
 app.use((req, res, next) => {
   const url = req.originalUrl;

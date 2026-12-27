@@ -241,15 +241,15 @@ test('large match: 50k events parse quickly and stay bounded', () => {
   assert.ok(matchReport(m).decisions.timeShare.roaming === 1);
 });
 
-test('upload: on by default, can be turned off, sends once, retries with backoff, strips pseudonyms', async () => {
+test('upload: off by default, can be turned on, sends once, retries with backoff, strips pseudonyms', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'syndicate-upload-'));
   const m = wonMatch();
   const calls = [];
   let fail = true, clock = 1_000_000;
   const fetchImpl = async (url, init) => { calls.push(JSON.parse(init.body)); if (fail) throw new Error('offline'); return { ok: true, status: 200, text: async () => 'ok' }; };
-  const up = createUploader(dir, { fetchImpl, now: () => clock, env: {} });
-  assert.equal(readSettings(dir).upload, true, 'shared unless the player turns it off');
-  writeSettings(dir, { upload: false });
+  const relayUrl = 'https://relay.example/report';
+  const up = createUploader(dir, { fetchImpl, now: () => clock, env: {}, url: relayUrl });
+  assert.equal(readSettings(dir).upload, false, 'opt-in unless the player turns it on');
   assert.equal((await up.tick([m])).skipped, 'upload off');
   writeSettings(dir, { upload: true });
   const r1 = await up.tick([m]);
@@ -311,13 +311,18 @@ test('discord delivery: webhook path, relay path, errors and secret redaction', 
   assert.equal(webhookConfig({ TILTED_DISCORD_WEBHOOK: 'https://evil.example/hook' }).kind, 'invalid');
   const bad = await deliver(['x'], { env: { TILTED_DISCORD_WEBHOOK: 'not a url' }, fetchImpl: async () => { throw new Error('must not be called'); } });
   assert.equal(bad.ok, false); assert.match(bad.message, /not a Discord webhook URL/);
-  // No webhook configured: the Cloudflare relay, success only on its "ok".
-  const relay = await deliver(['x'], { env: {}, fetchImpl: async (url) => { assert.match(url, /workers\.dev\/report$/); return reply(200, null, 'ok')(); } });
+  // No webhook and no relay configured: no outbound request by default.
+  const noNetwork = await deliver(['x'], { env: {}, fetchImpl: async () => { throw new Error('must not be called'); } });
+  assert.equal(noNetwork.ok, false); assert.equal(noNetwork.via, 'none');
+  assert.equal(webhookConfig({}).kind, 'none');
+  // An explicitly configured relay is opt-in; success only on its "ok".
+  const relayUrl = 'https://relay.example/report';
+  const relay = await deliver(['x'], { env: {}, relayUrl, fetchImpl: async (url) => { assert.equal(url, relayUrl); return reply(200, null, 'ok')(); } });
   assert.equal(relay.ok, true); assert.equal(relay.via, 'relay');
-  assert.match((await deliver(['x'], { env: {}, fetchImpl: reply(429, null, 'Slow down') })).message, /one message per minute/);
-  assert.match((await deliver(['x'], { env: {}, fetchImpl: reply(503, null, 'Relay not configured') })).message, /no webhook configured/);
-  assert.match((await deliver(['x'], { env: {}, fetchImpl: reply(502, null, 'discord error') })).message, /outdated/);
-  assert.equal((await deliver(['x'], { env: {}, fetchImpl: reply(200, null, 'something else') })).ok, false, '200 without ok is not success');
+  assert.match((await deliver(['x'], { env: {}, relayUrl, fetchImpl: reply(429, null, 'Slow down') })).message, /one message per minute/);
+  assert.match((await deliver(['x'], { env: {}, relayUrl, fetchImpl: reply(503, null, 'Relay not configured') })).message, /no webhook configured/);
+  assert.match((await deliver(['x'], { env: {}, relayUrl, fetchImpl: reply(502, null, 'discord error') })).message, /outdated/);
+  assert.equal((await deliver(['x'], { env: {}, relayUrl, fetchImpl: reply(200, null, 'something else') })).ok, false, '200 without ok is not success');
   assert.equal(redact('see ' + fake, env), 'see [webhook redacted]');
   assert.ok(!discordContent(['@everyone `x`']).includes('@'));
 });

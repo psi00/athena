@@ -185,6 +185,13 @@ app.get(
       if(clientBuild(req.headers['user-agent'])==='4.5'){const me=members.find(m=>m.accountId===req.user.accountId)||await User.findOne({accountId:req.user.accountId}).select('username').lean();if(me)writePartyBotsFor(req.user.accountId,me.username,playlists.runtime,live.Pid);}
     }
     const gameServerInfo = getGameServerInfo();
+    // 16.00: the client travels only with the network-accelerated connection string from the session settings:
+    // NETWORKACCELERATION_<subregion of the QoS region it picked> = "address:port". The QoS config gives NAE
+    // the datacenter VA (lowest ping), so send NAE/VA and that key. Without it: FailedToTravelToSession.
+    const accel1600 = clientBuild(req.headers['user-agent']) === '16.00' ? {
+      NETWORKACCELERATION_VA_s: `${gameServerInfo.serverAddress}:${gameServerInfo.serverPort}`,
+    } : {};
+    const region1600 = clientBuild(req.headers['user-agent']) === '16.00';
 
     res.json({
       id: req.params.sessionId,
@@ -198,10 +205,11 @@ app.get(
       maxPrivatePlayers: 0,
       openPrivatePlayers: 0,
       attributes: {
-        REGION_s: "EU",
+        REGION_s: region1600 ? "NAE" : "EU",
         GAMEMODE_s: "FORTATHENA",
         ALLOWBROADCASTING_b: true,
-        SUBREGION_s: "GB",
+        SUBREGION_s: region1600 ? "VA" : "GB",
+        ...accel1600,
         DCID_s: "FORTNITE-LIVEEUGCEC1C2E30UBRCORE0A-14840880",
         tenant_s: "Fortnite",
         MATCHMAKINGPOOL_s: "Any",

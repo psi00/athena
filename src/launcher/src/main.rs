@@ -294,6 +294,10 @@ fn staged_update_path(build: u32) -> PathBuf {
     updates_dir().join(format!("Athena-{build}.exe"))
 }
 
+fn staged_bundle_path(build: u32) -> PathBuf {
+    updates_dir().join(format!("Athena-{build}.zip"))
+}
+
 fn github_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -351,27 +355,45 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(hex_bytes(digest.as_ref()))
 }
 
+fn asset_header_ok(path: &Path, is_bundle: bool) -> bool {
+    let mut f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    let mut head = [0u8; 4];
+    let n = f.read(&mut head).unwrap_or(0);
+    if is_bundle {
+        n >= 4 && &head[..4] == b"PK\x03\x04"
+    } else {
+        n >= 2 && &head[..2] == b"MZ"
+    }
+}
+
 fn download_release_asset(
     client: &reqwest::blocking::Client,
     url: &str,
-    build: u32,
+    final_path: &Path,
     expected_size: u64,
     expected_hash: Option<&str>,
+    is_bundle: bool,
 ) -> Result<PathBuf, String> {
     let dir = updates_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("update download: {e}"))?;
-    let final_path = staged_update_path(build);
-    if let Ok(meta) = fs::metadata(&final_path) {
+    if let Ok(meta) = fs::metadata(final_path) {
         let size_ok = meta.len() > 1_000_000 && (expected_size == 0 || meta.len() == expected_size);
         let hash_ok = match expected_hash {
-            Some(expected) => file_sha256(&final_path).map(|h| h.eq_ignore_ascii_case(expected)).unwrap_or(false),
+            Some(expected) => file_sha256(final_path).map(|h| h.eq_ignore_ascii_case(expected)).unwrap_or(false),
             None => true,
         };
-        if size_ok && hash_ok {
-            return Ok(final_path);
+        if size_ok && hash_ok && asset_header_ok(final_path, is_bundle) {
+            return Ok(final_path.to_path_buf());
         }
     }
-    let tmp = dir.join(format!("Athena-{build}.exe.part"));
+    let file_name = final_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "asset".into());
+    let tmp = dir.join(format!("{file_name}.part"));
     let mut res = client.get(url).send().map_err(|e| format!("update download: {e}"))?;
     let status = res.status();
     if !status.is_success() {
@@ -405,16 +427,16 @@ fn download_release_asset(
             return Err("update download: checksum mismatch".into());
         }
     }
-    let mut f = std::fs::File::open(&tmp).map_err(|e| e.to_string())?;
-    let mut head = [0u8; 2];
-    f.read_exact(&mut head).map_err(|e| e.to_string())?;
-    drop(f);
-    if &head != b"MZ" {
+    if !asset_header_ok(&tmp, is_bundle) {
         let _ = fs::remove_file(&tmp);
-        return Err("update download: not a Windows executable".into());
+        return Err(if is_bundle {
+            "update download: not a zip bundle".into()
+        } else {
+            "update download: not a Windows executable".into()
+        });
     }
-    fs::rename(&tmp, &final_path).map_err(|e| format!("update download: {e}"))?;
-    Ok(final_path)
+    fs::rename(&tmp, final_path).map_err(|e| format!("update download: {e}"))?;
+    Ok(final_path.to_path_buf())
 }
 
 fn log_line(app: &AppHandle, msg: impl Into<String>) {
@@ -1133,6 +1155,28 @@ fn ensure_mongo(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(), S
     Ok(())
 }
 
+fn resolve_node_exe(cfg: &Config) -> PathBuf {
+    let configured = cfg.node_exe.trim();
+    let rt = PathBuf::from(&cfg.runtime_dir);
+    let bundled = [
+        rt.join("Dependencies").join("Node").join("node.exe"),
+        exe_dir().join("node.exe"),
+        rt.join("node.exe"),
+    ];
+    if !configured.is_empty() && !configured.eq_ignore_ascii_case("node.exe") {
+        let p = PathBuf::from(configured);
+        if p.is_file() { return p; }
+    }
+    if let Some(p) = bundled.iter().find(|p| p.is_file()) {
+        return p.clone();
+    }
+    if configured.is_empty() {
+        PathBuf::from("node.exe")
+    } else {
+        PathBuf::from(configured)
+    }
+}
+
 fn find_entry_root(root: &Path, rel: &str) -> PathBuf {
     if root.join(rel).is_file() { return root.to_path_buf(); }
     fn walk(dir: &Path, rel: &str, depth: u32) -> Option<PathBuf> {
@@ -1159,7 +1203,8 @@ fn ensure_backend(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<(),
     }
     let rt = PathBuf::from(&cfg.runtime_dir);
     let root = find_entry_root(&rt, "src/index.js");
-    let mut cmd = Command::new(&cfg.node_exe);
+    let node = resolve_node_exe(cfg);
+    let mut cmd = Command::new(&node);
     cmd.arg(root.join("src").join("index.js")).current_dir(&root);
     cmd.env("XMPP_PORT", cfg.xmpp_port.to_string());
     backend_env(&mut cmd, cfg);
@@ -1177,7 +1222,8 @@ fn ensure_matchmaker(app: &AppHandle, state: &AppState, cfg: &Config) -> Result<
     }
     let rt = PathBuf::from(&cfg.runtime_dir);
     let root = find_entry_root(&rt, "Matchmaker/index.js");
-    let mut cmd = Command::new(&cfg.node_exe);
+    let node = resolve_node_exe(cfg);
+    let mut cmd = Command::new(&node);
     cmd.arg(root.join("Matchmaker").join("index.js")).current_dir(&root);
     backend_env(&mut cmd, cfg);
     spawn_child(state, app, "matchmaker", &mut cmd, false)?;
@@ -2161,6 +2207,7 @@ fn run_launch_once(app: &AppHandle, username: String) -> Result<String, String> 
     // Server state the matchmaker/backend/Erbium read: active build, a fresh ready.pid, server.json.
     let server_dir = PathBuf::from(&cfg.runtime_dir).join("Server");
     fs::create_dir_all(&server_dir).map_err(|e| e.to_string())?;
+    let _ = fs::create_dir_all(&cfg.users_dir);
     let ready_file = server_dir.join("ready.pid");
     let travel_file = server_dir.join("travel.ready");
     let previous_last = fs::read_to_string(server_dir.join("last-playlist.json"))
@@ -2921,10 +2968,19 @@ async fn update_check() -> Result<Value, String> {
         }
         let tag = rel.get("tag_name").and_then(Value::as_str).unwrap_or("").to_string();
         let assets = rel.get("assets").and_then(Value::as_array).cloned().unwrap_or_default();
-        let asset = assets
+        let bundle_asset = assets
             .iter()
-            .find(|a| a.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case("Athena.exe")).unwrap_or(false))
-            .ok_or("update check: release has no Athena.exe")?;
+            .find(|a| a.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case("Athena.zip")).unwrap_or(false));
+        let exe_asset = assets
+            .iter()
+            .find(|a| a.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case("Athena.exe")).unwrap_or(false));
+        let (asset, is_bundle) = match (bundle_asset, exe_asset) {
+            (Some(a), _) => (a, true),
+            (None, Some(a)) => (a, false),
+            (None, None) => return Err("update check: release has no Athena.zip or Athena.exe".into()),
+        };
+        let asset_name = if is_bundle { "Athena.zip" } else { "Athena.exe" };
+        let checksum_name = format!("{asset_name}.sha256");
         let url = asset.get("browser_download_url").and_then(Value::as_str).ok_or("update check: missing download URL")?;
         let size = asset.get("size").and_then(Value::as_u64).unwrap_or(0);
         let mut expected_hash = asset
@@ -2934,7 +2990,7 @@ async fn update_check() -> Result<Value, String> {
             .map(|s| s.to_lowercase());
         if expected_hash.is_none() {
             if let Some(sha) = assets.iter().find(|a| {
-                a.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case("Athena.exe.sha256")).unwrap_or(false)
+                a.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case(&checksum_name)).unwrap_or(false)
             }) {
                 if let Some(sha_url) = sha.get("browser_download_url").and_then(Value::as_str) {
                     let text = client
@@ -2952,41 +3008,336 @@ async fn update_check() -> Result<Value, String> {
                 }
             }
         }
-        download_release_asset(&client, url, build, size, expected_hash.as_deref())?;
-        Ok(json!({ "available": true, "build": build, "tag": tag, "local_build": local }))
+        let final_path = if is_bundle { staged_bundle_path(build) } else { staged_update_path(build) };
+        download_release_asset(&client, url, &final_path, size, expected_hash.as_deref(), is_bundle)?;
+        Ok(json!({
+            "available": true,
+            "build": build,
+            "tag": tag,
+            "local_build": local,
+            "bundle": is_bundle
+        }))
     })
     .await
     .map_err(|e| format!("task failed: {e}"))?
 }
 
-#[tauri::command]
-fn update_install(app: AppHandle, build: u32) -> Result<(), String> {
-    let staged = staged_update_path(build);
-    if !staged.is_file() {
-        return Err("update is not downloaded yet".into());
+const APPLY_BUNDLE_PS1: &str = r#"param(
+  [Parameter(Mandatory=$true)][string]$ExtractDir,
+  [Parameter(Mandatory=$true)][string]$RuntimeDir,
+  [Parameter(Mandatory=$true)][string]$DllsDir,
+  [Parameter(Mandatory=$true)][string]$ExePath,
+  [Parameter(Mandatory=$true)][string]$ZipPath,
+  [Parameter(Mandatory=$true)][string]$LauncherPid
+)
+$ErrorActionPreference = 'Stop'
+$self = $PSCommandPath
+$work = Split-Path -Parent $self
+$log = Join-Path $work ("apply-{0}.log" -f $LauncherPid)
+$backup = Join-Path $work ("backup-{0}" -f $LauncherPid)
+$moved = @()
+$createdDirs = @()
+$backupFiles = @()
+$createdFiles = @()
+$preservedBots = Join-Path $backup 'preserve-tiltedPartyBots.json'
+$extractServer = Join-Path $ExtractDir 'runtime\Server'
+function Write-Log([string]$m) { try { Add-Content -LiteralPath $log -Value ((Get-Date).ToString('o') + ' ' + $m) -Encoding UTF8 } catch {} }
+function Copy-Dir([string]$src,[string]$dst) {
+  New-Item -ItemType Directory -Path $dst -Force | Out-Null
+  foreach ($item in Get-ChildItem -LiteralPath $src -Force) {
+    $to = Join-Path $dst $item.Name
+    if ($item.PSIsContainer) { Copy-Dir $item.FullName $to }
+    else { Copy-Item -LiteralPath $item.FullName -Destination $to -Force }
+  }
+}
+function Backup-Existing([string]$target,[string]$relative) {
+  if (Test-Path -LiteralPath $target -PathType Leaf) {
+    $b = Join-Path $backup $relative
+    $dir = Split-Path -Parent $b
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    Copy-Item -LiteralPath $target -Destination $b -Force
+    $script:backupFiles += [pscustomobject]@{ Target=$target; Backup=$b }
+  }
+}
+function Move-Aside([string]$src,[string]$name) {
+  if (Test-Path -LiteralPath $src) {
+    $dst = Join-Path $backup $name
+    Move-Item -LiteralPath $src -Destination $dst -Force
+    $script:moved += [pscustomobject]@{ Target=$src; Backup=$dst }
+  } else {
+    $script:createdDirs += $src
+  }
+}
+function Copy-OnlyMissing([string]$src,[string]$dst) {
+  New-Item -ItemType Directory -Path $dst -Force | Out-Null
+  foreach ($item in Get-ChildItem -LiteralPath $src -Force) {
+    $to = Join-Path $dst $item.Name
+    if ($item.PSIsContainer) { Copy-OnlyMissing $item.FullName $to }
+    elseif (-not (Test-Path -LiteralPath $to)) {
+      $script:createdFiles += $to
+      Copy-Item -LiteralPath $item.FullName -Destination $to -Force
     }
+  }
+}
+function Copy-ServerSeed([string]$dst) {
+  if (-not (Test-Path -LiteralPath $extractServer)) { return }
+  New-Item -ItemType Directory -Path $dst -Force | Out-Null
+  foreach ($item in Get-ChildItem -LiteralPath $extractServer -Force) {
+    $to = Join-Path $dst $item.Name
+    $rel = $item.FullName.Substring($extractServer.Length).TrimStart('\','/')
+    if ($item.PSIsContainer) {
+      if ($item.Name -ieq 'cosmetics' -or $item.Name -ieq 'challenge-data') { Copy-OnlyMissing $item.FullName $to }
+      else {
+        foreach ($sub in Get-ChildItem -LiteralPath $item.FullName -Recurse -File -Force) {
+          $subRel = $sub.FullName.Substring($extractServer.Length).TrimStart('\','/')
+          $subTo = Join-Path $dst $subRel
+          $subDir = Split-Path -Parent $subTo
+          if (-not (Test-Path -LiteralPath $subDir)) { New-Item -ItemType Directory -Path $subDir -Force | Out-Null }
+          Backup-Existing $subTo ('Server\' + $subRel)
+          if (-not (Test-Path -LiteralPath $subTo)) { $script:createdFiles += $subTo }
+          Copy-Item -LiteralPath $sub.FullName -Destination $subTo -Force
+        }
+      }
+    } else {
+      if ($item.Name -ieq 'ltm-slots.json' -and (Test-Path -LiteralPath $to)) { Write-Log "preserving $to"; continue }
+      Backup-Existing $to ('Server\' + $rel)
+      if (-not (Test-Path -LiteralPath $to)) { $script:createdFiles += $to }
+      Copy-Item -LiteralPath $item.FullName -Destination $to -Force
+    }
+  }
+}
+function Start-Launcher {
+  Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null
+}
+try {
+  $waitStart = Get-Date
+  while (Get-Process -Id ([int]$LauncherPid) -ErrorAction SilentlyContinue) {
+    if (((Get-Date) - $waitStart).TotalSeconds -ge 300) { break }
+    Start-Sleep -Milliseconds 250
+  }
+  Start-Sleep -Milliseconds 1500
+  if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
+  New-Item -ItemType Directory -Path $backup -Force | Out-Null
+  foreach ($required in @('Athena.exe','runtime','dlls')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ExtractDir $required))) { throw "extracted bundle missing $required" }
+  }
+  New-Item -ItemType Directory -Path $RuntimeDir -Force | Out-Null
+  $oldBots = Join-Path $RuntimeDir 'src\local\tiltedPartyBots.json'
+  if (Test-Path -LiteralPath $oldBots) { Copy-Item -LiteralPath $oldBots -Destination $preservedBots -Force }
+  foreach ($name in @('src','Matchmaker','node_modules','Dependencies')) {
+    $source = Join-Path $ExtractDir "runtime\$name"
+    $target = Join-Path $RuntimeDir $name
+    if (-not (Test-Path -LiteralPath $source)) { throw "bundle missing runtime\$name" }
+    Move-Aside $target ("runtime-$name")
+    Copy-Dir $source $target
+  }
+  if (Test-Path -LiteralPath $preservedBots) {
+    $newBotsDir = Join-Path $RuntimeDir 'src\local'
+    New-Item -ItemType Directory -Path $newBotsDir -Force | Out-Null
+    Copy-Item -LiteralPath $preservedBots -Destination (Join-Path $newBotsDir 'tiltedPartyBots.json') -Force
+  }
+  foreach ($name in @('package.json','package-lock.json')) {
+    $srcFile = Join-Path $ExtractDir "runtime\$name"
+    $tgt = Join-Path $RuntimeDir $name
+    if (Test-Path -LiteralPath $srcFile) {
+      Backup-Existing $tgt $name
+      if (-not (Test-Path -LiteralPath $tgt)) { $script:createdFiles += $tgt }
+      Copy-Item -LiteralPath $srcFile -Destination $tgt -Force
+    }
+  }
+  Copy-ServerSeed (Join-Path $RuntimeDir 'Server')
+  $dllParent = Split-Path -Parent $DllsDir
+  if ($dllParent -and -not (Test-Path -LiteralPath $dllParent)) { New-Item -ItemType Directory -Path $dllParent -Force | Out-Null }
+  Move-Aside $DllsDir 'dlls'
+  Copy-Dir (Join-Path $ExtractDir 'dlls') $DllsDir
+  Backup-Existing $ExePath 'Athena.exe'
+  Copy-Item -LiteralPath (Join-Path $ExtractDir 'Athena.exe') -Destination $ExePath -Force
+  Write-Log 'installed'
+  Start-Launcher
+  Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+} catch {
+  Write-Log ("failed: " + $_.Exception.Message)
+  $rollbackOk = $true
+  try {
+    for ($i = $createdFiles.Count - 1; $i -ge 0; $i--) {
+      $f = $createdFiles[$i]
+      if (Test-Path -LiteralPath $f -PathType Leaf) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+    for ($i = $createdDirs.Count - 1; $i -ge 0; $i--) {
+      $d = $createdDirs[$i]
+      if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    for ($i = $backupFiles.Count - 1; $i -ge 0; $i--) {
+      $b = $backupFiles[$i]
+      if (Test-Path -LiteralPath $b.Backup) { Copy-Item -LiteralPath $b.Backup -Destination $b.Target -Force }
+    }
+    for ($i = $moved.Count - 1; $i -ge 0; $i--) {
+      $m = $moved[$i]
+      if (Test-Path -LiteralPath $m.Target) { Remove-Item -LiteralPath $m.Target -Recurse -Force -ErrorAction SilentlyContinue }
+      if (Test-Path -LiteralPath $m.Backup) { Move-Item -LiteralPath $m.Backup -Destination $m.Target -Force }
+    }
+  } catch {
+    $rollbackOk = $false
+    Write-Log ("rollback failed: " + $_.Exception.Message)
+  }
+  if ($rollbackOk) {
+    try { Start-Launcher } catch { Write-Log ("relaunch failed: " + $_.Exception.Message) }
+  }
+  Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+}
+"#;
+
+const APPLY_EXE_PS1: &str = r#"param(
+  [Parameter(Mandatory=$true)][string]$Staged,
+  [Parameter(Mandatory=$true)][string]$ExePath,
+  [Parameter(Mandatory=$true)][string]$LauncherPid
+)
+$ErrorActionPreference = 'Stop'
+$self = $PSCommandPath
+$work = Split-Path -Parent $self
+$backup = Join-Path $work ("backup-exe-{0}.bin" -f $LauncherPid)
+try {
+  $waitStart = Get-Date
+  while (Get-Process -Id ([int]$LauncherPid) -ErrorAction SilentlyContinue) {
+    if (((Get-Date) - $waitStart).TotalSeconds -ge 300) { break }
+    Start-Sleep -Milliseconds 250
+  }
+  Start-Sleep -Milliseconds 1200
+  if (Test-Path -LiteralPath $ExePath) { Copy-Item -LiteralPath $ExePath -Destination $backup -Force }
+  Copy-Item -LiteralPath $Staged -Destination $ExePath -Force
+  Remove-Item -LiteralPath $Staged -Force -ErrorAction SilentlyContinue
+  Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null
+  Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+} catch {
+  if (Test-Path -LiteralPath $backup) {
+    try { Copy-Item -LiteralPath $backup -Destination $ExePath -Force } catch {}
+  }
+  try { Start-Process -FilePath $ExePath -WorkingDirectory (Split-Path -Parent $ExePath) | Out-Null } catch {}
+}
+Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue
+"#;
+
+fn powershell_exe() -> PathBuf {
+    let bundled = PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    if bundled.is_file() { bundled } else { PathBuf::from("powershell.exe") }
+}
+
+fn install_bundle_update(app: &AppHandle, build: u32, zip: &Path) -> Result<(), String> {
+    let cfg = app.state::<AppState>().config.lock().unwrap().clone();
     let exe_raw = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = exe_raw.to_string_lossy().trim_start_matches(r"\\?\").to_string();
     let exe_path = PathBuf::from(&exe);
     let exe_dir = exe_path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     let pid = std::process::id();
-    let script = updates_dir().join(format!("apply-{pid}.cmd"));
-    let content = format!(
-        "@echo off\r\nsetlocal\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\nif not errorlevel 1 (\r\n  ping -n 1 127.0.0.1 >nul\r\n  goto wait\r\n)\r\nmove /Y \"{}\" \"{}\" >nul\r\nif errorlevel 1 (\r\n  copy /Y \"{}\" \"{}\" >nul\r\n  del /Q \"{}\" >nul 2>nul\r\n)\r\ncd /d \"{}\"\r\nstart \"\" \"{}\"\r\ndel \"%~f0\" >nul 2>nul\r\n",
-        staged.display(), exe, staged.display(), exe, staged.display(), exe_dir.display(), exe
-    );
-    fs::write(&script, content).map_err(|e| format!("update install: {e}"))?;
-    Command::new("cmd")
-        .arg("/C")
+    let dir = updates_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("update install: {e}"))?;
+    let extract_dir = dir.join(format!("install-{build}-{pid}"));
+    let _ = fs::remove_dir_all(&extract_dir);
+    fs::create_dir_all(&extract_dir).map_err(|e| format!("update install: {e}"))?;
+    let tar = if Path::new(r"C:\Windows\System32\tar.exe").is_file() {
+        PathBuf::from(r"C:\Windows\System32\tar.exe")
+    } else {
+        PathBuf::from("tar")
+    };
+    let status = Command::new(&tar)
+        .arg("-xf")
+        .arg(zip)
+        .arg("-C")
+        .arg(&extract_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("update install: could not run tar: {e}"))?;
+    let required = ["Athena.exe", "dlls", "runtime"];
+    let missing = !status.success() || required.iter().any(|n| !extract_dir.join(n).exists());
+    if missing {
+        let _ = fs::remove_dir_all(&extract_dir);
+        return Err("update install: could not extract release bundle".into());
+    }
+    let runtime_target = if cfg.runtime_dir.trim().is_empty() {
+        exe_dir.join("runtime")
+    } else {
+        PathBuf::from(&cfg.runtime_dir)
+    };
+    let dlls_target = resolve_dlls_dir(&cfg).unwrap_or_else(|| exe_dir.join("dlls"));
+    fs::create_dir_all(&runtime_target).map_err(|e| format!("update install: {e}"))?;
+    fs::create_dir_all(&dlls_target).map_err(|e| format!("update install: {e}"))?;
+    let script = dir.join(format!("apply-{pid}.ps1"));
+    fs::write(&script, APPLY_BUNDLE_PS1).map_err(|e| format!("update install: {e}"))?;
+    Command::new(powershell_exe())
+        .arg("-NoProfile")
+        .arg("-ExecutionPolicy")
+        .arg("Bypass")
+        .arg("-WindowStyle")
+        .arg("Hidden")
+        .arg("-File")
         .arg(&script)
+        .arg(&extract_dir)
+        .arg(&runtime_target)
+        .arg(&dlls_target)
+        .arg(&exe)
+        .arg(zip)
+        .arg(pid.to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("update install: {e}"))?;
-    log_line(&app, format!("update: installing build {build}, restarting"));
+    log_line(app, format!("update: installing bundle build {build}, restarting"));
     Ok(())
+}
+
+fn install_exe_update(app: &AppHandle, build: u32, staged: &Path) -> Result<(), String> {
+    let exe_raw = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe_raw.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let pid = std::process::id();
+    let dir = updates_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("update install: {e}"))?;
+    let script = dir.join(format!("apply-{pid}.ps1"));
+    fs::write(&script, APPLY_EXE_PS1).map_err(|e| format!("update install: {e}"))?;
+    Command::new(powershell_exe())
+        .arg("-NoProfile")
+        .arg("-ExecutionPolicy")
+        .arg("Bypass")
+        .arg("-WindowStyle")
+        .arg("Hidden")
+        .arg("-File")
+        .arg(&script)
+        .arg(staged)
+        .arg(&exe)
+        .arg(pid.to_string())
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("update install: {e}"))?;
+    log_line(app, format!("update: installing build {build}, restarting"));
+    Ok(())
+}
+
+#[tauri::command]
+async fn update_install(app: AppHandle, build: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bundle = staged_bundle_path(build);
+        if bundle.is_file() {
+            return install_bundle_update(&app, build, &bundle);
+        }
+        let staged = staged_update_path(build);
+        if !staged.is_file() {
+            return Err("update is not downloaded yet".into());
+        }
+        install_exe_update(&app, build, &staged)
+    })
+    .await
+    .map_err(|e| format!("task failed: {e}"))?
 }
 
 fn main() {

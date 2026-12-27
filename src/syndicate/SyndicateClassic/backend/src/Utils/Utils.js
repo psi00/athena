@@ -89,16 +89,39 @@ export default class Utils {
   }
 
   static async FetchApplication() {
+    if (process.env.SNOW_DISCORD_AUTH !== "1") {
+      log.debug("Discord auth bypassed (SNOW_DISCORD_AUTH != 1).");
+      return null;
+    }
     log.request("Fetching Discord application info");
-    const req = await fetch("https://discord.com/api/v10/applications/@me", {
-      method: "GET",
-      headers: {
-        Authorization: `Bot ${process.env.BOT_TOKEN}`,
-      },
-    });
-    const res = await req.json();
-    log.info("Discord application info fetched successfully");
-    return res;
+    const token = process.env.BOT_TOKEN || process.env.DISCORD_TOKEN;
+    if (!token) {
+      log.debug("Discord token not set, skipping Discord application info fetch.");
+      return null;
+    }
+    try {
+      const proxyUrl =
+        process.env.HTTPS_PROXY || process.env.https_proxy ||
+        process.env.HTTP_PROXY || process.env.http_proxy ||
+        process.env.ALL_PROXY || process.env.all_proxy ||
+        "http://127.0.0.1:1081";
+      const { ProxyAgent } = await import("undici");
+      const req = await fetch("https://discord.com/api/v10/applications/@me", {
+        method: "GET",
+        headers: {
+          Authorization: `Bot ${token}`,
+        },
+        dispatcher: new ProxyAgent(proxyUrl),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!req.ok) throw new Error(`HTTP ${req.status}`);
+      const res = await req.json();
+      log.info("Discord application info fetched successfully");
+      return res;
+    } catch (error) {
+      log.error(`Discord application info fetch failed (continuing): ${error && error.message ? error.message : error}`);
+      return null;
+    }
   }
 
   static DecodeBase64(str) {

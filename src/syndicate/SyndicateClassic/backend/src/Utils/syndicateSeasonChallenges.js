@@ -215,6 +215,30 @@ export function ensureSeasonChallenges(profile, season) {
   profile.items ??= {};
   const items = profile.items, a = profile.stats.attributes, before = JSON.stringify(items) + '|' + a.book_xp;
   grantSchedules(profile, data);
+  // Some S9 exports contain the individual Fortbytes but omit their milestone reward.
+  // Count distinct completed collectibles only within the exported Fortbyte schedule.
+  if (season === 9 && a.book_purchased && !a.tilted_unlock_all) {
+    const schedule = data.schedules?.find(s => /^season9_fortbyte_schedule$/i.test(s.id));
+    const collectibleIds = new Set();
+    for (const entry of schedule?.entries || []) {
+      for (const id of data.bundleMap.get(entry.bundle)?.quests || []) {
+        const quest = data.questMap.get(id.toLowerCase());
+        if (
+          quest &&
+          !/meta|milestone|cumulative|completequests/i.test(id) &&
+          !quest.objectives?.some(o => metaObjective.test(o.name))
+        )
+          collectibleIds.add('quest:' + id.toLowerCase());
+      }
+    }
+    const collected = new Set(
+      Object.values(items)
+        .filter(done)
+        .map(i => i.templateId?.toLowerCase())
+        .filter(id => collectibleIds.has(id))
+    );
+    if (collected.size >= 10) addItem(items, 'AthenaBackpack:bid_261_rooster', 1, false);
+  }
   // Challenges completed before every reward type was supported: give their item rewards now
   // (their Battle Stars were already given).
   for (const item of Object.values(items)) {
@@ -367,6 +391,28 @@ function matchConditionDelta(objective, event, kills) {
   return known ? (hit ? 1 : 0) : null;
 }
 
+// Absolute quest snapshots may arrive late. Never move a saved counter backwards.
+export function questDelta(event, id, name, old) {
+  if (
+    !['quest', 'quest_delta'].includes(event.kind) ||
+    !Number.isSafeInteger(event.count) ||
+    event.count <= 0
+  )
+    return 0;
+  if (
+    String(event.quest)
+      .replace(/^quest:/i, '')
+      .toLowerCase() !== id.toLowerCase() ||
+    String(event.objective).toLowerCase() !== name.toLowerCase()
+  )
+    return 0;
+  return event.kind === 'quest'
+    ? Math.max(0, event.count - old)
+    : event.count <= 100000
+      ? event.count
+      : 0;
+}
+
 export function progressSeasonChallenges(profile, event, season, dailyOnly = false) {
   const data = dailyOnly ? loadChallengeData(season) : seasonData(season); if (!data || !event) return {stars: 0, xp: 0};
   const a = profile.stats.attributes, items = profile.items || {};
@@ -384,10 +430,15 @@ export function progressSeasonChallenges(profile, event, season, dailyOnly = fal
   let stars = 0, xp = 0;
   for (const item of Object.values(items)) {
     if (!/^quest:/i.test(item.templateId || '') || item.attributes?.quest_state !== 'Active') continue;
-    if (dailyOnly && !item.attributes?.tilted_daily) continue;
-    const definition = data.questMap.get(item.templateId.slice(6).toLowerCase()); if (!definition) continue;
+    // S5 owns its bundle layout, but its exported stat rows still describe native interactions.
+    if (dailyOnly && !item.attributes?.tilted_daily && !(season === 5 && event.kind === 'stats'))
+      continue;
+    const definition = data.questMap.get(item.templateId.slice(6).toLowerCase());
+    if (!definition) continue;
     const q = item.attributes;
     const deltas = (definition.objectives || []).map(o => {
+      if (event.kind === 'quest' || event.kind === 'quest_delta')
+        return questDelta(event, definition.id, o.name, Number(q['completion_' + o.name]) || 0);
       let delta = 0;
       if (o.stats?.length) {
         for (const s of stats) if (o.stats.some(row => statMatches(row, s, season))) delta += s.n;

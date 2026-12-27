@@ -18,11 +18,12 @@ import {stwHeroes,selectedHero,stwSkinsOn} from '../Utils/syndicateStwHeroes.js'
 import {publishCharacter} from '../Utils/syndicateLocker.js';
 import {redeem as redeemCode,redeemedItems} from '../Utils/syndicateRedeem.js';
 import {arenaThresholds,arenaDivision,arenaBusFare,arenaLeague,placementHype} from '../Utils/syndicateArena.js';
-import {readFileSync,statSync} from 'node:fs';
+import {readFileSync,writeFileSync,statSync} from 'node:fs';
 import {achievementView,claimAchievement} from '../Utils/syndicateAchievements.js';
 import {walletId as achWalletId,ensureSharedWallet as achEnsureWallet} from '../Utils/syndicateShopWallet.js';
 import {withAccountLock as achAccountLock} from '../Utils/syndicateAccountLock.js';
 import {fileURLToPath} from 'node:url';
+import path from 'node:path';
 
 const router = express.Router();
 const sessions = new Map();
@@ -90,7 +91,7 @@ router.post('/launcher/quick', safe(async (req, res) => {
   if (existing) {
     if (existing.banned) return res.status(403).json({ message: 'This player is disabled.' });
     if (existing.travelGuest) return res.status(409).json({ message: 'That name belongs to a friend visiting from another PC. Pick a different name.' });
-    return res.json(await loginResult(existing, true));
+    return res.json(req.body.snowIdOnly===true?{accountId:existing.accountId}:await loginResult(existing, true));
   }
   const accountId = randomUUID().replaceAll('-', '');
   const created = new Date();
@@ -106,12 +107,12 @@ router.post('/launcher/quick', safe(async (req, res) => {
     await Promise.all([User.deleteOne({ accountId }), Profile.deleteOne({ accountId }), Friends.deleteOne({ accountId })]);
     if (error.code === 11000) {
       const raced = await User.findOne({ username_lower: name.toLowerCase() }).lean();
-      if (raced && !raced.banned && !raced.travelGuest) return res.json(await loginResult(raced, true));
+      if (raced && !raced.banned && !raced.travelGuest) return res.json(req.body.snowIdOnly===true?{accountId:raced.accountId}:await loginResult(raced, true));
       return res.status(409).json({ message: 'That name is taken. Pick a different one.' });
     }
     throw error;
   }
-  res.status(201).json(await loginResult(user, true));
+  res.status(201).json(req.body.snowIdOnly===true?{accountId:user.accountId}:await loginResult(user, true));
 }));
 
 // Syndicate: rename a local player from the "Who's playing?" screen (right-click > Rename).
@@ -361,6 +362,15 @@ router.post('/launcher/menu',safe(async(req,res)=>{
  await achAccountLock(accountId,()=>Profile.collection.updateOne({accountId},{$set:{'profiles.athena.stats.attributes.syndicate_menu_active':active}}));
  res.json({menuActive:active});
 }));
+// Project Snow Extras: the launcher sends the two switches (Vbuck Overload, Free Item Shop) at every launch and
+// whenever the player changes one. They live on the player's common_core attributes, which is where the shared
+// V-Bucks wallet is, so the payout (syndicateProgression.js) and the shop (syndicateShopWallet.js) can read them.
+router.post('/launcher/extras/set',safe(async(req,res)=>{
+ const accountId=achAccount(req);if(!accountId)return res.status(401).json({message:'Please sign in again.'});
+ const vbuckOverload=req.body?.vbuckOverload===true,freeShop=req.body?.freeShop===true;
+ await achAccountLock(accountId,()=>Profile.collection.updateOne({accountId},{$set:{'profiles.common_core.stats.attributes.snow_vbuck_overload':vbuckOverload,'profiles.common_core.stats.attributes.snow_free_shop':freeShop}}));
+ res.json({vbuckOverload,freeShop});
+}));
 // The signed-in player's season level and the XP toward the next level, for the launcher home card.
 router.post('/launcher/level',safe(async(req,res)=>{
  const entry=sessions.get((req.headers.authorization||'').replace(/^Bearer /,''));
@@ -392,6 +402,7 @@ for(const operation of ['status','set'])router.post(`/launcher/unlockall/${opera
   if(operation==='status')return res.json({enabled:!!a.tilted_unlock_all,available:cosmeticsFor(season).length});
   const enabled=req.body?.enabled===true;a.tilted_unlock_all=enabled;if(!enabled){delete a.tilted_stw_hero;delete a.tilted_stw_skins;}
   const changed=enabled?applyUnlockAll(p,season,doc.syndicatePassPurchases||{},redeemedItems(doc))+(applyMaxProgress(p,season)?1:0):removeUnlockAll(p)+restoreMaxProgress(p);
+  try{await publishCharacter(entry.accountId,p);}catch(error){console.warn('[Syndicate] Could not refresh the loadout:',error.message);}
   p.rvn=(p.rvn||0)+1;p.commandRevision=(p.commandRevision||0)+1;p.updated=new Date().toISOString();
   const saved=await Profile.collection.updateOne({accountId:entry.accountId,'profiles.athena.rvn':base},{$set:{'profiles.athena':p}});
   if(saved.matchedCount)return res.json({enabled,changed,available:cosmeticsFor(season).length});
@@ -563,6 +574,147 @@ router.get('/tilted/arena/live',safe(async(req,res)=>{
  res.json({active:true,season:live.season,phase:live.phase,alive,started:live.started,kills,place,
   killPoints:kills*20,placementPoints:placement,busFare:fare,earned:hype-baseline,baseline,hype,
   division:now,league:arenaLeague(now),divisionFloor:now>1?arenaThresholds[now-2]:0,nextThreshold:now<=arenaThresholds.length?arenaThresholds[now-1]:null});
+}));
+// Merge the player's locker (equipped cosmetics, favorites, banner, level) into a
+// LawinServer athena profile. The local launcher passes JSON file paths inside Runtime/Server.
+const lawinServerRoot=path.resolve(fileURLToPath(new URL('../../../Runtime/Server/',import.meta.url)));
+function lawinJsonPath(value){
+ if(typeof value!=='string'||!value.toLowerCase().endsWith('.json'))return null;
+ const resolved=path.resolve(value);
+ const root=lawinServerRoot.toLowerCase()+path.sep;
+ return (resolved.toLowerCase()+path.sep).startsWith(root)?resolved:null;
+}
+router.post('/launcher/lawin-profile',safe(async(req,res)=>{
+  const entry=sessions.get((req.headers.authorization||'').replace(/^Bearer /,''));
+  if(!entry || entry.expires<=Date.now())return res.status(401).json({message:'Please sign in again.'});
+  const basePath=lawinJsonPath(req.body?.basePath);
+  const outPath=lawinJsonPath(req.body?.outputPath);
+  if(!basePath||!outPath)return res.status(400).json({message:'Profile paths must be .json files inside the runtime Server folder.'});
+  const doc=await Profile.collection.findOne({accountId:entry.accountId});
+  const snow=doc?.profiles?.athena;
+  if(!snow)return res.status(404).json({message:'Profile missing.'});
+  const merged=JSON.parse(readFileSync(basePath,'utf8'));
+  merged.items=merged.items||{};merged.stats=merged.stats||{};merged.stats.attributes=merged.stats.attributes||{};
+  const items=merged.items,snowItems=snow.items||{};
+  const templateFor=value=>{
+    if(typeof value!=='string'||!value)return '';
+    return snowItems[value]?.templateId||value;
+  };
+  // Copy Snow-owned cosmetics that the Lawin catalog does not have yet.
+  for(const item of Object.values(snowItems)){
+    const tid=item?.templateId;
+    if(!tid||!/^(Athena(Character|Backpack|Pickaxe|Glider|Dance|LoadingScreen|MusicPack|SkyDiveContrail|ItemWrap)|CosmeticVariantToken):/i.test(tid))continue;
+    if(!items[tid])items[tid]={templateId:tid,attributes:{...(item.attributes||{})},quantity:item.quantity||1};
+  }
+  // Equipped loadout from the Snow locker.
+  const snowLocker=Object.values(snowItems).find(i=>/^CosmeticLocker:cosmeticlocker_athena$/i.test(i?.templateId||''));
+  const snowSlots=snowLocker?.attributes?.locker_slots_data?.slots||{};
+  const lockerKey=items['lawin-loadout']?'lawin-loadout':Object.keys(items).find(k=>/^CosmeticLocker:cosmeticlocker_athena$/i.test(items[k]?.templateId||''));
+  const lawinLocker=lockerKey?items[lockerKey]:null;
+  if(lawinLocker){
+    lawinLocker.attributes=lawinLocker.attributes||{};
+    lawinLocker.attributes.locker_slots_data=lawinLocker.attributes.locker_slots_data||{};
+    const slots=lawinLocker.attributes.locker_slots_data.slots||(lawinLocker.attributes.locker_slots_data.slots={});
+    for(const [name,slot] of Object.entries(snowSlots)){
+      if(!slot)continue;
+      const list=Array.isArray(slot.items)?slot.items.filter(x=>typeof x==='string'):[];
+      const variants=Array.isArray(slot.activeVariants)?slot.activeVariants:[];
+      slots[name]={...(slots[name]||{}),items:list,activeVariants:list.map((_,i)=>variants[i]??null)};
+    }
+  }
+  const sa=snow.stats?.attributes||{},ta=merged.stats.attributes;
+  for(const key of ['favorite_character','favorite_backpack','favorite_pickaxe','favorite_glider','favorite_skydivecontrail','favorite_musicpack','favorite_loadingscreen','favorite_hat']){
+    if(typeof sa[key]==='string')ta[key]=templateFor(sa[key]);
+  }
+  for(const key of ['favorite_dance','favorite_spray','favorite_itemwraps']){
+    if(Array.isArray(sa[key]))ta[key]=sa[key].map(v=>templateFor(v));
+  }
+  // Fortnite 28.30 does NOT read the old CosmeticLocker / favorite_* fields: its locker comes from the
+  // CosmeticLoadout items listed in stats.loadout_presets (LawinServer's /api/locker/v4 routes). Write the Snow
+  // equipped items there, otherwise the Snow skins never show up in 28.30.
+  const idFor=value=>{
+    const t=templateFor(value);
+    if(!t)return '';
+    const i=t.indexOf(':');
+    return i<0?t:t.slice(0,i)+':'+t.slice(i+1).toLowerCase();   // the client itself stores ids lower-cased
+  };
+  const slotItems=(name,favorite)=>{
+    const list=Array.isArray(snowSlots?.[name]?.items)?snowSlots[name].items:null;
+    if(list&&list.some(x=>x))return list.map(idFor);
+    const fav=sa[favorite];
+    return typeof fav==='string'&&fav?[idFor(fav)]:[];
+  };
+  const T='CosmeticLoadoutSlotTemplate:LoadoutSlot_';
+  const loadoutItem=(schema,id)=>{
+    ta.loadout_presets=ta.loadout_presets||{};
+    let key=ta.loadout_presets[schema]?.['0'];
+    if(!key||!items[key]){
+      key=id;
+      items[key]={templateId:schema,attributes:{slots:[],display_name:'LawinServer'},quantity:1};
+      ta.loadout_presets[schema]={...(ta.loadout_presets[schema]||{}),'0':key};
+    }
+    const item=items[key];
+    item.attributes=item.attributes||{};
+    if(!Array.isArray(item.attributes.slots))item.attributes.slots=[];
+    return item.attributes.slots;
+  };
+  const setSlot=(slots,slotName,value,keepWhenEmpty)=>{
+    const template=T+slotName;
+    let slot=slots.find(s=>s?.slot_template===template);
+    if(!value&&keepWhenEmpty)return;
+    if(!slot){slot={slot_template:template};slots.push(slot);}
+    if(value)slot.equipped_item=value;else delete slot.equipped_item;
+    delete slot.customization_info;
+  };
+  {
+    const character=loadoutItem('CosmeticLoadout:LoadoutSchema_Character','lawin-characterloadout');
+    setSlot(character,'Character',slotItems('Character','favorite_character')[0]||'',true);
+    setSlot(character,'Backpack',slotItems('Backpack','favorite_backpack')[0]||'',false);
+    setSlot(character,'Pickaxe',slotItems('Pickaxe','favorite_pickaxe')[0]||'',true);
+    setSlot(character,'Glider',slotItems('Glider','favorite_glider')[0]||'',true);
+    setSlot(character,'Contrails',slotItems('SkyDiveContrail','favorite_skydivecontrail')[0]||'',false);
+    if(!character.some(s=>s.slot_template===T+'Aura'))character.push({slot_template:T+'Aura',equipped_item:'SparksAura:sparksaura_default'});
+    const emotes=loadoutItem('CosmeticLoadout:LoadoutSchema_Emotes','lawin-emotesloadout');
+    const dances=slotItems('Dance','favorite_dance');
+    for(let i=0;i<6;i++)setSlot(emotes,'Emote_'+i,dances[i]||'',false);
+    const wraps=loadoutItem('CosmeticLoadout:LoadoutSchema_Wraps','lawin-wrapsloadout');
+    const itemWraps=slotItems('ItemWrap','favorite_itemwraps');
+    for(let i=0;i<7;i++)setSlot(wraps,'Wrap_'+i,itemWraps[i]||'',false);
+    const platform=loadoutItem('CosmeticLoadout:LoadoutSchema_Platform','lawin-platformloadout');
+    const music=slotItems('MusicPack','favorite_musicpack')[0]||'';
+    if(music)setSlot(platform,'LobbyMusic',music,true);
+    ta.last_applied_loadout=ta.last_applied_loadout||'lawin-loadout';
+  }
+  for(const key of ['banner_icon','banner_color','level','xp','book_level','book_xp','book_purchased','accountLevel','lifetime_wins','lifetime_kills']){
+    if(sa[key]!==undefined)ta[key]=sa[key];
+  }
+  // Project Snow locker only: drop every LawinServer catalog cosmetic that the Snow (MongoDB) profile does not own.
+  {
+    const COSM=/^(Athena(Character|Backpack|Pickaxe|Glider|Dance|LoadingScreen|MusicPack|SkyDiveContrail|ItemWrap|Hat|Spray)|CosmeticVariantToken):/i;
+    const norm=t=>String(t||'').toLowerCase();
+    const owned=new Set();
+    for(const it of Object.values(snowItems)){
+      const t=it?.templateId;
+      if(t&&COSM.test(t)&&!/tilted|snow|syndicate/i.test(t))owned.add(norm(t));
+    }
+    const keep=new Set();
+    for(const it of Object.values(items)){
+      for(const sl of (it?.attributes?.slots||[])){if(sl?.equipped_item)keep.add(norm(sl.equipped_item));}
+    }
+    for(const [k,it] of Object.entries(items)){
+      const t=it?.templateId;
+      if(!t||!COSM.test(t))continue;
+      const n=norm(t);
+      if(owned.has(n)||keep.has(n)||/default|dancemoves/i.test(n))continue;
+      delete items[k];
+    }
+    // Make sure every owned cosmetic exists (case-insensitive match against the 28.30 ids).
+  }
+  merged.rvn=(merged.rvn||0)+1;
+  merged.commandRevision=(merged.commandRevision||0)+1;
+  merged.updated=new Date().toISOString();
+  writeFileSync(outPath,JSON.stringify(merged,null,2),'utf8');
+  res.json({ok:true,items:Object.keys(items).length});
 }));
 setInterval(() => {
   for (const [key, entry] of sessions) if (entry.expires <= Date.now()) sessions.delete(key);

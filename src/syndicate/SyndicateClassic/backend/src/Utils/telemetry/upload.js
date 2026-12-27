@@ -1,8 +1,8 @@
-// Optional upload of finished-match summaries to Discord (discord.js: the Dev Kit's local webhook
-// secret if configured, otherwise the Cloudflare relay, which keeps the webhook as a Worker secret).
-// On by default (settings.json "upload"; players can turn it off in Settings > Match data). Only counts are sent: no
-// pseudonyms, names, positions or chat. Each match is sent once (uploaded.json keeps the ids);
-// failures are retried with backoff and never touch the local files.
+// Optional upload of finished-match summaries to Discord. Off by default (settings.json "upload";
+// set TILTED_DISCORD_WEBHOOK and/or TILTED_RELAY_URL to opt in). Local collection is kept on so the
+// diagnostics API still has data; only counts are sent: no pseudonyms, names, positions or chat.
+// Each match is sent once (uploaded.json keeps the ids); failures are retried with backoff and never
+// touch the local files.
 import fs from 'fs';
 import path from 'path';
 import { matchReport, matchSummaryLine, humanPlayLines } from './report.js';
@@ -12,8 +12,8 @@ import { buildFightLines } from './buildfights.js';
 export { RELAY_URL };
 
 export function readSettings(dir) {
-  // Sharing is on unless the player turns it off (Settings > Match data). Only counts are sent.
-  const defaults = { collect: true, upload: true, retentionDays: 30, maxMegabytes: 500 };
+  // Local collection is on; outbound sharing is opt-in (no network by default).
+  const defaults = { collect: true, upload: false, retentionDays: 30, maxMegabytes: 500 };
   try { return { ...defaults, ...JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')) }; } catch { return defaults; }
 }
 

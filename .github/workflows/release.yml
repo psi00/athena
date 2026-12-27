@@ -3,6 +3,8 @@ name: Prerelease
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,11 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -31,26 +38,116 @@ jobs:
         with:
           workspaces: src/launcher -> target
 
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
       - name: Build launcher
         working-directory: src/launcher
         env:
           ATHENA_BUILD_NUMBER: ${{ github.run_number }}
         run: cargo build --release --locked
 
-      - name: Collect release artifact
+      - name: Restore Cobalt NuGet packages
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item src/launcher/target/release/athena.exe dist/Athena.exe
-          $hash = (Get-FileHash dist/Athena.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  Athena.exe" | Set-Content -Encoding ascii dist/Athena.exe.sha256
+          $pkg = Join-Path $env:RUNNER_TEMP 'detours.4.0.1.zip'
+          Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/detours/4.0.1/detours.4.0.1.nupkg' -OutFile $pkg -UseBasicParsing
+          $dest = 'src/cobalt/packages/Detours.4.0.1'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $pkg -DestinationPath $dest -Force
+
+      - name: Build DLLs
+        run: |
+          $root = (Get-Location).Path
+          $dist = Join-Path $root 'dist'
+          $outDlls = Join-Path $dist 'dlls'
+          New-Item -ItemType Directory -Force -Path $outDlls | Out-Null
+
+          function Invoke-ProjectBuild([string]$project, [string]$module, [string[]]$extra = @()) {
+            $proj = Join-Path $root $project
+            $out = Join-Path $dist "obj\$module\out"
+            $int = Join-Path $dist "obj\$module\int"
+            New-Item -ItemType Directory -Force -Path $out, $int | Out-Null
+            $msArgs = @(
+              $proj,
+              '/p:Configuration=Release',
+              '/p:Platform=x64',
+              '/p:PlatformToolset=v143',
+              "/p:OutDir=$out\",
+              "/p:IntDir=$int\",
+              '/m',
+              '/v:minimal'
+            ) + $extra
+            & msbuild @msArgs
+            if ($LASTEXITCODE) { throw "MSBuild failed for $project" }
+          }
+
+          Invoke-ProjectBuild 'src\syndicate\SyndicateClassic\game-server\Erbium\Erbium.vcxproj' 'erbium'
+          Copy-Item (Join-Path $dist 'obj\erbium\out\Erbium.dll') (Join-Path $outDlls 'Erbium.dll')
+
+          Invoke-ProjectBuild 'src\syndicate\SyndicateClassic\game-server\ErbiumClient\SyndicateClient.vcxproj' 'client'
+          Copy-Item (Join-Path $dist 'obj\client\out\SyndicateClient.dll') (Join-Path $outDlls 'SyndicateClient.dll')
+
+          Invoke-ProjectBuild 'src\syndicate\SyndicateClassic\launcher\launcher-source\pad-assist\SyndicatePadAssist.vcxproj' 'padassist'
+          Copy-Item (Join-Path $dist 'obj\padassist\out\SyndicatePadAssist.dll') (Join-Path $outDlls 'SyndicatePadAssist.dll')
+
+          Invoke-ProjectBuild 'src\syndicate\SyndicateMenu\SyndicateMenu\SyndicateMenu.vcxproj' 'menu'
+          Copy-Item (Join-Path $dist 'obj\menu\out\SyndicateMenu.dll') (Join-Path $outDlls 'SyndicateMenu.dll')
+
+          Invoke-ProjectBuild 'src\syndicate\SyndicateClassic\game-server\SyndicateStudio\SyndicateStudio.vcxproj' 'studio'
+          Copy-Item (Join-Path $dist 'obj\studio\out\SyndicateStudio.dll') (Join-Path $outDlls 'SyndicateStudio.dll')
+
+          Invoke-ProjectBuild 'src\cobalt\Cobalt\Cobalt.vcxproj' 'cobalt'
+          Copy-Item (Join-Path $dist 'obj\cobalt\out\Cobalt.dll') (Join-Path $outDlls 'cobalt.dll')
+
+          Invoke-ProjectBuild 'src\syndicate\ServerAndConsole\10.40.vcxproj' 'server1040'
+          Copy-Item (Join-Path $dist 'obj\server1040\out\Syndicate1040.dll') (Join-Path $outDlls 'Syndicate1040.dll')
+
+          Invoke-ProjectBuild 'src\syndicate\ServerAndConsole\10.40.vcxproj' 'consolerec' @('-p:SyndicateClientConsole=true')
+          Copy-Item (Join-Path $dist 'obj\consolerec\out\SyndicateConsoleRecovery.dll') (Join-Path $outDlls 'SyndicateConsoleRecovery.dll')
+
+      - name: Fetch bundled MongoDB
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $url = 'https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.3.11.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'mongodb.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+          $expected = ((Invoke-WebRequest -Uri "$url.sha256" -UseBasicParsing).Content.ToString().Trim().Split(' ')[0]).ToLowerInvariant()
+          $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $expected -or $actual -ne $expected) { throw "MongoDB checksum mismatch: expected $expected, got $actual" }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'mongodb'
+          Expand-Archive -Path $zip -DestinationPath $unpacked -Force
+          $bin = Get-ChildItem -Path $unpacked -Recurse -Filter 'mongod.exe' -File | Select-Object -First 1
+          if (-not $bin) { throw 'mongod.exe not found in the MongoDB archive' }
+          New-Item -ItemType Directory -Force -Path 'dist\mongodb' | Out-Null
+          # MongoDB's zip does not include the VC runtime; fall back to System32.
+          foreach ($name in 'mongod.exe', 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $file = Join-Path $bin.DirectoryName $name
+            if (-not (Test-Path $file)) { $file = (Get-ChildItem -Path $unpacked -Recurse -File -Filter $name | Select-Object -First 1).FullName }
+            if (-not $file -or -not (Test-Path $file)) { $file = Join-Path $env:WINDIR "System32\$name" }
+            if (-not (Test-Path $file)) { throw "$name not found in the MongoDB archive or System32" }
+            Copy-Item $file 'dist\mongodb' -Force
+          }
+          foreach ($license in 'LICENSE-Community.txt', 'THIRD-PARTY-NOTICES', 'MPL-2') {
+            $found = Get-ChildItem -Path $unpacked -Recurse -Filter $license -File | Select-Object -First 1
+            if ($found) { Copy-Item $found.FullName 'dist\mongodb' -Force }
+          }
+
+      - name: Package release bundle
+        run: |
+          $node = (Get-Command node.exe).Source
+          & .github/scripts/package-release.ps1 -DistDir dist -DllsDir dist/dlls -ExePath src/launcher/target/release/athena.exe -MongoDir dist/mongodb -NodeExe $node
 
       - name: Publish prerelease
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: prerelease-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: "Athena prerelease #${{ github.run_number }}"
           prerelease: true
           generate_release_notes: true
           files: |
             dist/Athena.exe
             dist/Athena.exe.sha256
+            dist/Athena.zip
+            dist/Athena.zip.sha256

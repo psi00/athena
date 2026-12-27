@@ -36,6 +36,7 @@ async function post(path, data) {
 export async function redeem(accountId, code) {
   const body = normalizeCode(code);
   if (body.length !== 16) throw new Error('That is not a valid code. Codes look like TILT-ABCD-EFGH-JKLM-NPQR.');
+  if (!SERVER) throw new Error('Redeem codes are disabled on this build. Set TILTED_REDEEM_URL to enable them.');
   return withAccountLock(accountId, async () => {
     const user = await User.findOne({accountId}).lean();
     // Ask the code server. It answers once with the reward; every later try for that code is refused.
