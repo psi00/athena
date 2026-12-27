@@ -1059,31 +1059,38 @@ void OnAuthorityRandomUpgradeApplied(ABuildingContainer* Container, FName& Upgra
 	if (!Container->HasChosenRandomUpgrade()) // 15.10 what
 		return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
 
-	auto ChosenRandomUpgrade = Container->ChosenRandomUpgrade;
-
+	const int Chosen = Container->ChosenRandomUpgrade;
+	auto ClassData = Container->HasAlternateMeshes() ? nullptr : Container->GetClassData();
+	TArray<FTierMeshSets>* MeshSets = nullptr;
 	if (Container->HasAlternateMeshes())
+		MeshSets = &Container->GetAlternateMeshes();
+	else if (ClassData)
+		MeshSets = &ClassData->GetAlternateMeshes();
+	const bool HasMesh = MeshSets && Chosen >= 0 && Chosen < MeshSets->Num();
+
+	if (HasMesh)
 	{
-		if (ChosenRandomUpgrade < 0 || ChosenRandomUpgrade >= Container->AlternateMeshes.Num())
-			return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
-
-		auto& AlternateMeshSet = Container->AlternateMeshes[ChosenRandomUpgrade];
-
-		Container->ReplicatedLootTier = AlternateMeshSet.Tier;
-		Container->OnRep_LootTier();
-	}
-	else
-	{
-		auto ClassData = Container->GetClassData();
-		if (ChosenRandomUpgrade < 0 || ChosenRandomUpgrade >= ClassData->AlternateMeshes.Num())
-			return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
-
-		auto& AlternateMeshSet = ClassData->AlternateMeshes[ChosenRandomUpgrade];
-
-		Container->ReplicatedLootTier = AlternateMeshSet.Tier;
+		Container->ReplicatedLootTier = (*MeshSets)[Chosen].Tier;
 		Container->OnRep_LootTier();
 	}
 
-	return OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
+	OnAuthorityRandomUpgradeAppliedOG(Container, UpgradeTierGroup);
+
+	// Containers placed on the map start net dormant, so players keep the default look (a Stark chest looks like
+	// a normal one) unless the change is flushed to them.
+	Container->FlushNetDormancy();
+	Container->ForceNetUpdate();
+
+	// One line per kind of upgrade: which look the server picked, and the looks this container has.
+	static std::unordered_set<std::string> Reported;
+	std::string Kind = std::string(Container->Class->Name.ToString().c_str()) + " tier=" + Container->SearchLootTierGroup.ToString().c_str() + " upgrade=" + std::to_string(Chosen);
+	if (Reported.insert(Kind).second)
+	{
+		std::string Looks;
+		for (int i = 0; MeshSets && i < MeshSets->Num(); i++)
+			Looks += " " + std::to_string((*MeshSets)[i].Tier);
+		printf("[SyndicateLoot] container upgrade %s look=%s (looks:%s)\n", Kind.c_str(), HasMesh ? std::to_string((*MeshSets)[Chosen].Tier).c_str() : "unchanged", Looks.c_str());
+	}
 }
 
 void PostUpdate(ABuildingSMActor* BuildingSMActor)
