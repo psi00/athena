@@ -6,7 +6,7 @@
 // (the season's Loot Pool page plus the v14.40 patch notes: Charge Shotgun and Rocket Launcher
 // vaulted; Fortnitemares added the Fiend Hunter Crossbow (Ghostly GHOST Henchmen at The Ruins only)
 // and the Pumpkin Launcher (event/Rocket Launcher reskin). Those event weapons stay out of this
-// standard-pool allowlist and remain handled by their own event/POI loot tables).
+// standard-pool allowlist and are allowed through the positive special-group filter).
 // Used for all Chapter 2 Season 4 builds (14.40 through 14.60): chest/floor/supply/llama rolls and
 // bot loadouts must stay inside this pool, so old traps (Launch Pad, Jump Pad, Retractable Floor
 // Spikes), vaulted Chapter 1 weapons and the vaulted Charge Shotgun / Rocket Launcher are never
@@ -55,7 +55,7 @@ inline bool Syndicate1440LootPoolItem(std::string_view Name)
     };
     // Event/boss-only items (WID_HighTower_* mythics, AGID_Athena_Keycard_*, Fortnitemares
     // WID_Special_FiendHunter_*, WID_Figment_Launcher_Pumpkin_*) are deliberately not in this
-    // standard-pool list: they stay in their own event/POI tables, which bypass the standard filter.
+    // standard-pool list: special POI/event groups allow them via Syndicate1440EventItem().
     for (auto Prefix : Prefixes)
         if (Name.rfind(Prefix, 0) == 0)
             return true;
@@ -104,7 +104,8 @@ inline bool Syndicate1440BotLootItem(std::string_view Name)
 }
 
 // Special POI/event groups are still positive-filtered: standard pool items, explicit event/boss
-// items, and non-item table entries (ammo/resources) only.
+// items, and non-item table entries (ammo/resources) only. Anything else is rejected and logged
+// by SetupLDSForPackage so missing event item names are visible in live runs.
 inline bool Syndicate1440SpecialGroupAllowed(std::string_view Name)
 {
     return !Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name) || Syndicate1440EventItem(Name);
@@ -117,7 +118,8 @@ inline bool Syndicate1440SpecialGroupAllowed(std::string_view Name)
 inline bool Syndicate1440VaultedItem(std::string_view Name)
 {
     return Name.rfind("WID_Assault_Surgical_", 0) == 0       // Scoped Assault Rifle (vaulted 14.20)
-        || Name.rfind("WID_Shotgun_SlugFire_", 0) == 0      // Charge Shotgun (vaulted 14.40)
+        || Name.rfind("WID_Shotgun_Charge_", 0) == 0        // Charge Shotgun (vaulted 14.40)
+        || Name.rfind("WID_Shotgun_SlugFire_", 0) == 0      // Heavy Shotgun (vaulted)
         || Name.rfind("WID_Shotgun_SemiAuto_Athena_", 0) == 0 // Tactical Shotgun (vaulted C2S4)
         || Name.rfind("WID_Launcher_Rocket_", 0) == 0       // Rocket Launcher (vaulted 14.40)
         || Name.rfind("WID_Launcher_Grenade_Athena_", 0) == 0 // Grenade Launcher (Chapter 1)
@@ -139,11 +141,27 @@ inline bool Syndicate1440VaultedItem(std::string_view Name)
 }
 
 // Standard loot tier groups whose item rows must belong to the 14.40 pool. Special POI/event
-// tier groups (Stark chests, boss drops, seasonal spawners) keep their own tables.
+// tier groups (Stark chests, boss drops, seasonal spawners) use Syndicate1440SpecialGroupAllowed.
 inline bool Syndicate1440StandardLootGroup(std::string_view Group)
 {
     return Group == "Loot_AthenaTreasure" || Group == "Loot_AthenaTreasure_Red" || Group == "Loot_AthenaTreasure_Blue"
         || Group == "Loot_AthenaTreasure_White" || Group == "Loot_AthenaTreasure_Yellow"
         || Group == "Loot_AthenaFloorLoot" || Group == "Loot_AthenaFloorLoot_Warmup"
         || Group == "Loot_AthenaSupplyDrop" || Group == "Loot_AthenaLlama";
+}
+
+// Intentionally special tier groups are not warned about as "unclassified" during live runs.
+inline bool Syndicate1440KnownSpecialLootGroup(std::string_view Group)
+{
+    for (auto Token : { "Stark", "Doom", "HighTower", "Hightower", "Boss", "Event",
+                        "Fortnitemares", "Halloween", "Witch", "Midas", "Haunted", "Spooky" })
+        if (Group.find(Token) != std::string_view::npos) return true;
+    return false;
+}
+
+// Single row-filter decision shared by the live loot path and the unit tests.
+inline bool Syndicate1440LootRowAllowed(std::string_view Name, bool Standard)
+{
+    if (Syndicate1440VaultedItem(Name)) return false;
+    return Standard ? Syndicate1440LootAllowed(Name) : Syndicate1440SpecialGroupAllowed(Name);
 }

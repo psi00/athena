@@ -81,9 +81,11 @@ int main() {
     // Vaulted / Chapter 1 / STW items that must not roll or be carried in 14.40.
     // Asset IDs are the real paths used elsewhere in the repo (LateGame.cpp / SyndicateSeason4Weapons.h).
     const char* Rejected[] = {
-        // Vaulted 14.20 (Scoped AR), 14.40 (Charge Shotgun, Rocket Launcher).
+        // Vaulted 14.20 (Scoped AR), 14.40 (Charge Shotgun, Rocket Launcher), Heavy Shotgun.
         "WID_Assault_Surgical_Athena_C_Ore_T03",
         "WID_Assault_Surgical_Athena_R_Ore_T03",
+        "WID_Shotgun_Charge_Athena_R_Ore_T03",
+        "WID_Shotgun_Charge_Athena_SR_Ore_T03",
         "WID_Shotgun_SlugFire_Athena_VR",
         "WID_Shotgun_SlugFire_Athena_SR",
         "WID_Launcher_Rocket_Athena_R_Ore_T03",
@@ -114,7 +116,8 @@ int main() {
     }
 
     // Vaulted/old items are also blocked from special POI/event tables; event-only 14.40 items are not.
-    for (const char* Name : { "WID_Assault_Surgical_Athena_R_Ore_T03", "WID_Shotgun_SlugFire_Athena_SR",
+    for (const char* Name : { "WID_Assault_Surgical_Athena_R_Ore_T03", "WID_Shotgun_Charge_Athena_R_Ore_T03",
+                               "WID_Shotgun_SlugFire_Athena_SR",
                                "WID_Shotgun_SemiAuto_Athena_R_Ore_T03", "WID_Sniper_NoScope_Athena_R_Ore_T03",
                                "WID_Sniper_Standard_Scope_Athena_VR_Ore_T03",
                                "WID_Pistol_HandCannon_Athena_VR_Ore_T03", "WID_Launcher_Grenade_Athena_R_Ore_T03",
@@ -134,7 +137,8 @@ int main() {
     // Event/boss items stay out of the standard pool, but event tables can still drop them.
     for (const char* Name : { "WID_HighTower_Tomato_Repulsors", "WID_HighTower_Wasabi_Claws_CoreBR",
                                "AGID_Athena_Keycard_Tomato", "WID_Special_FiendHunter_Athena_VR_Ore_T03",
-                               "WID_Figment_Launcher_Pumpkin_Athena_UC_Ore_T03" }) {
+                               "WID_Figment_Launcher_Pumpkin_Athena_UC_Ore_T03", "WID_VampireStake_Shotgun_R",
+                               "WID_Athena_WitchBroom" }) {
         CHECK(!Syndicate1440LootPoolItem(Name), Name);
         CHECK(!Syndicate1440LootAllowed(Name), Name);
         CHECK(!Syndicate1440VaultedItem(Name), "event item not globally vaulted");
@@ -154,6 +158,12 @@ int main() {
     CHECK(!Syndicate1440SpecialGroupAllowed("WID_Pistol_AutoHeavy_Athena_R_Ore_T03"), "unlisted old item blocked in special group");
     CHECK(!Syndicate1440SpecialGroupAllowed("WID_Shotgun_SemiAuto_Athena_R_Ore_T03"), "vaulted tactical shotgun blocked in special group");
     CHECK(!Syndicate1440VaultedItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "normal 14.40 shotgun is not vaulted");
+    CHECK(Syndicate1440LootRowAllowed("WID_Shotgun_Combat_Athena_R_Ore_T03", true), "standard row keeps pool item");
+    CHECK(!Syndicate1440LootRowAllowed("WID_Pistol_AutoHeavy_Athena_R_Ore_T03", true), "standard row drops old item");
+    CHECK(!Syndicate1440LootRowAllowed("WID_Shotgun_Charge_Athena_R_Ore_T03", false), "special row drops vaulted item");
+    CHECK(Syndicate1440LootRowAllowed("WID_HighTower_Tomato_Repulsors", false), "special row keeps event item");
+    CHECK(Syndicate1440KnownSpecialLootGroup("Loot_AthenaTreasure_Stark"), "Stark group is known special");
+    CHECK(!Syndicate1440KnownSpecialLootGroup("Loot_AthenaWeirdNewGroup"), "unknown group is not special");
 
     // Non-item loot table entries (ammo, resources) are untouched by the item allowlist.
     CHECK(Syndicate1440LootAllowed("AthenaAmmoDataBulletsLight"), "light ammo untouched");
