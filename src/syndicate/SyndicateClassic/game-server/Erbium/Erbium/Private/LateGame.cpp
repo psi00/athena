@@ -473,14 +473,20 @@ FLateGameItem LateGame::GetTrap()
 {
     if (rand() % 2 == 0)
         return FLateGameItem(0, nullptr);
-    auto Damage = LateGameLoad(LG_TRAP(L"TID_Floor_Spikes_Athena_R_T03"));
+    std::vector<const UFortItemDefinition*> Damage;
+    if (auto Item = LateGameLoad(LG_TRAP(L"TID_Floor_Spikes_Athena_R_T03")))
+        Damage.push_back(Item);
+    if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
+        for (auto Path : { LG_TRAP(L"TID_Context_FrostedTips_Athena"), LG_TRAP(L"TID_Floor_FrostedTips_Athena") })
+            if (auto Item = LateGameLoad(Path))
+                Damage.push_back(Item);
     std::vector<const UFortItemDefinition*> Movement;
     for (auto Path : { LG_TRAP(L"TID_Floor_Player_Launch_Pad_Athena"), LG_TRAP(L"TID_Floor_Player_Jump_Pad_Athena"), LG_TRAP(L"TID_Context_BouncePad_Athena") })
         if (auto Item = LateGameLoad(Path))
             Movement.push_back(Item);
     const bool WantDamage = rand() % 2 == 0;
-    if ((WantDamage || Movement.empty()) && Damage)
-        return FLateGameItem(1, Damage);
+    if ((WantDamage || Movement.empty()) && !Damage.empty())
+        return FLateGameItem(1, Damage[rand() % Damage.size()]);
     if (!Movement.empty())
         return FLateGameItem(1, Movement[rand() % Movement.size()]);
     return FLateGameItem(0, nullptr);

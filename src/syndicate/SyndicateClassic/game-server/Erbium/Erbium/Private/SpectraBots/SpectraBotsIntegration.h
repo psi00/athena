@@ -6599,9 +6599,9 @@ namespace SpectraBots
         if(B.HasGun && !B.ThrowablesSupplied){
             if(B.ThrowableRoll<0)B.ThrowableRoll=rand()%4;
             bool Frag=B.ThrowableRoll==2 || B.ThrowableRoll==3 || Add(L"/Game/Athena/Items/Consumables/Grenade/Athena_Grenade.Athena_Grenade",3);
-            // No Boogie Bombs in Chapter 2 Season 1 (11.x): NoDance short-circuits the Add. Other builds,
-            // including 14.40-14.60 when the allowlist permits it, can add Athena_DanceGrenade normally.
-            const bool NoDance=VersionInfo.FortniteVersion>=11 && VersionInfo.FortniteVersion<12;
+            // Preserve the prior no-Boogie-Bomb behavior for Chapter 2+ builds, except 14.40-14.60
+            // where the C2S4 pool explicitly includes Athena_DanceGrenade.
+            const bool NoDance=VersionInfo.FortniteVersion>=11 && !SyndicateIs1440Patch(VersionInfo.FortniteVersion);
             bool Dance=NoDance || B.ThrowableRoll==1 || B.ThrowableRoll==3 || Add(L"/Game/Athena/Items/Consumables/DanceGrenade/Athena_DanceGrenade.Athena_DanceGrenade",2);
             B.ThrowablesSupplied=Frag && Dance;
         }

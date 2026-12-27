@@ -31,6 +31,7 @@ int main() {
         "WID_Assault_SemiAuto_Athena_SR_Ore_T03",
         "WID_Assault_LMGSAW_Athena_R_Ore_T03",
         "WID_Assault_LMGSAW_Athena_VR_Ore_T03",
+        "WID_Shotgun_Standard_Athena_Common",
         "WID_Shotgun_Standard_Athena_UC_Ore_T03",
         "WID_Shotgun_Standard_Athena_R_Ore_T03",
         "WID_Shotgun_Standard_Athena_SR_Ore_T03",
@@ -121,17 +122,29 @@ int main() {
                                "TID_Floor_Player_Launch_Pad_Athena", "TID_Floor_Player_Jump_Pad_Athena",
                                "TID_Floor_Spikes_Athena_R_T03", "TID_Floor_Player_Campfire_Athena",
                                "WID_Hook_Gun_R_Ore_T03", "WID_RC_Rocket_Athena_SR_T03",
-                               "Athena_PurpleStuff", "Athena_Rift_Item", "Athena_KnockGrenade", "Athena_GasGrenade" })
+                               "Athena_PurpleStuff", "Athena_PurpleStuff_HighTier", "Athena_Rift_Item",
+                               "Athena_Rift_Item_HighTier", "Athena_KnockGrenade", "Athena_KnockGrenade_HighTier",
+                               "Athena_GasGrenade", "Athena_GasGrenade_HighTier" })
         CHECK(Syndicate1440VaultedItem(Name), Name);
 
-    // Event/boss items stay out of the standard pool and bots, but event tables can still drop them.
+    // Other item ID families must not bypass the standard allowlist.
+    CHECK(!Syndicate1440LootAllowed("BID_TestItem"), "BID item prefix restricted");
+    CHECK(!Syndicate1440LootAllowed("SID_TestItem"), "SID item prefix restricted");
+
+    // Event/boss items stay out of the standard pool, but event tables can still drop them.
     for (const char* Name : { "WID_HighTower_Tomato_Repulsors", "WID_HighTower_Wasabi_Claws_CoreBR",
                                "AGID_Athena_Keycard_Tomato", "WID_Special_FiendHunter_Athena_VR_Ore_T03",
                                "WID_Figment_Launcher_Pumpkin_Athena_UC_Ore_T03" }) {
         CHECK(!Syndicate1440LootPoolItem(Name), Name);
         CHECK(!Syndicate1440LootAllowed(Name), Name);
         CHECK(!Syndicate1440VaultedItem(Name), "event item not globally vaulted");
+        CHECK(Syndicate1440EventItem(Name), "event item classified as event-only");
     }
+    CHECK(!Syndicate1440BotLootItem("WID_HighTower_Tomato_Repulsors"), "boss mythic stays out of bot pool");
+    CHECK(!Syndicate1440BotLootItem("AGID_Athena_Keycard_Tomato"), "keycard stays out of bot pool");
+    CHECK(Syndicate1440BotLootItem("WID_Special_FiendHunter_Athena_VR_Ore_T03"), "event crossbow usable by bots");
+    CHECK(Syndicate1440BotLootItem("WID_Figment_Launcher_Pumpkin_Athena_UC_Ore_T03"), "event pumpkin launcher usable by bots");
+    CHECK(Syndicate1440BotLootItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "standard 14.40 gun usable by bots");
     CHECK(!Syndicate1440VaultedItem("WID_Shotgun_Combat_Athena_R_Ore_T03"), "normal 14.40 shotgun is not vaulted");
 
     // Non-item loot table entries (ammo, resources) are untouched by the item allowlist.

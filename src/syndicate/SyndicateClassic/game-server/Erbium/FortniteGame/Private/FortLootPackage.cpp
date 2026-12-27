@@ -268,7 +268,7 @@ bool SyndicateInChapter2LootPool(const UObject* Item)
     if (SyndicateClassicArPumpOn() && SyndicateIsClassicArPump(Name)) return true;
     // C2S4 (14.40-14.60) uses the curated season pool (the build's tables still carry vaulted items such as the Scoped AR).
     if (SyndicateIs1440Patch(VersionInfo.FortniteVersion))
-        return Syndicate1440LootPoolItem(Name);
+        return Syndicate1440BotLootItem(Name);
     SyndicateBuildChapter2Pool();
     return SyndicateChapter2Pool.empty() || SyndicateChapter2Pool.count(Item) > 0;
 }

@@ -67,12 +67,34 @@ inline bool Syndicate1440LootPoolItem(std::string_view Name)
 inline bool Syndicate1440LootType(std::string_view Name)
 {
     return Name.rfind("WID_", 0) == 0 || Name.rfind("TID_", 0) == 0
-        || Name.rfind("AGID_", 0) == 0 || Name.rfind("Athena_", 0) == 0;
+        || Name.rfind("AGID_", 0) == 0 || Name.rfind("Athena_", 0) == 0
+        || Name.rfind("BID_", 0) == 0 || Name.rfind("SID_", 0) == 0
+        || Name.rfind("GID_", 0) == 0 || Name.rfind("RID_", 0) == 0
+        || Name.rfind("NID_", 0) == 0 || Name.rfind("CID_", 0) == 0
+        || Name.rfind("EID_", 0) == 0;
 }
 
 inline bool Syndicate1440LootAllowed(std::string_view Name)
 {
     return !Syndicate1440LootType(Name) || Syndicate1440LootPoolItem(Name);
+}
+
+// Event/boss-only 14.40 items live in their own event/POI tables, not the standard pool.
+inline bool Syndicate1440EventItem(std::string_view Name)
+{
+    return Name.rfind("WID_HighTower_", 0) == 0
+        || Name.rfind("AGID_Athena_Keycard_", 0) == 0
+        || Name.rfind("WID_Special_FiendHunter_", 0) == 0
+        || Name.rfind("WID_Figment_Launcher_Pumpkin_", 0) == 0;
+}
+
+// Bots should be able to use event-only weapons they find (Fiend Hunter Crossbow, Pumpkin
+// Launcher), but boss mythics/keycards stay out of their normal gun pool.
+inline bool Syndicate1440BotLootItem(std::string_view Name)
+{
+    return Syndicate1440LootPoolItem(Name)
+        || Name.rfind("WID_Special_FiendHunter_", 0) == 0
+        || Name.rfind("WID_Figment_Launcher_Pumpkin_", 0) == 0;
 }
 
 // Vaulted / old-Chapter items that must never roll in Chapter 2 Season 4, even from special POI or
@@ -97,10 +119,10 @@ inline bool Syndicate1440VaultedItem(std::string_view Name)
         || Name.find("Spike") != std::string_view::npos
         || Name.find("Campfire") != std::string_view::npos
         || Name.find("ContextTrap") != std::string_view::npos
-        || Name == "Athena_PurpleStuff"                     // Chug Jug (not in the C2S4 pool)
-        || Name == "Athena_Rift_Item"                       // Rift-To-Go (Chapter 1)
-        || Name == "Athena_KnockGrenade"                    // Impulse Grenade (Chapter 1)
-        || Name == "Athena_GasGrenade";                     // Stink Bomb (Chapter 1)
+        || Name.rfind("Athena_PurpleStuff", 0) == 0         // Chug Jug (not in the C2S4 pool)
+        || Name.rfind("Athena_Rift_Item", 0) == 0           // Rift-To-Go (Chapter 1)
+        || Name.rfind("Athena_KnockGrenade", 0) == 0        // Impulse Grenade (Chapter 1)
+        || Name.rfind("Athena_GasGrenade", 0) == 0;         // Stink Bomb (Chapter 1)
 }
 
 // Standard loot tier groups whose item rows must belong to the 14.40 pool. Special POI/event
