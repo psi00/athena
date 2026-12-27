@@ -1532,22 +1532,32 @@ void AFortPlayerControllerAthena::ServerBeginEditingBuildingActor(UObject* Conte
 	
 	SetEditingPlayer(Building, PlayerState);
 	
-	if (!PlayerController->MyFortPawn->CurrentWeapon->IsA<AFortWeap_EditingTool>())
+	auto HeldWeapon = PlayerController->MyFortPawn->CurrentWeapon;
+	if (!HeldWeapon || !HeldWeapon->IsA<AFortWeap_EditingTool>())
 	{
 		auto EditToolEntry = PlayerController->WorldInventory->Inventory.ReplicatedEntries.Search([&](FFortItemEntry& entry)
 			{
 				return entry.ItemDefinition->Class == UFortEditToolItemDefinition::StaticClass();
 			}, FFortItemEntry::Size());
+		if (!EditToolEntry)
+		{
+			if (Building->EditingPlayer == PlayerState)
+				SetEditingPlayer(Building, nullptr);
+			return;
+		}
 
 		PlayerController->MyFortPawn->EquipWeaponDefinition((UFortWeaponItemDefinition*)EditToolEntry->ItemDefinition, EditToolEntry->ItemGuid, EditToolEntry->HasTrackerGuid() ? EditToolEntry->TrackerGuid : FGuid(), false);
 	}
 
-	if (auto EditTool = PlayerController->MyFortPawn->CurrentWeapon->Cast<AFortWeap_EditingTool>())
+	HeldWeapon = PlayerController->MyFortPawn->CurrentWeapon;
+	if (auto EditTool = HeldWeapon ? HeldWeapon->Cast<AFortWeap_EditingTool>() : nullptr)
 	{
 		EditTool->EditActor = Building;
 		EditTool->ForceNetUpdate();
 		EditTool->OnRep_EditActor();
 	}
+	else if (Building->EditingPlayer == PlayerState) // no edit tool in hand: don't leave the piece locked
+		SetEditingPlayer(Building, nullptr);
 }
 
 
