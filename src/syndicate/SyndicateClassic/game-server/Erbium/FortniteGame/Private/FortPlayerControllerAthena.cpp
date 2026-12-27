@@ -1247,7 +1247,7 @@ void AFortPlayerControllerAthena::ServerExecuteInventoryWeapon(UObject* Context,
 	Stack.IncrementCode();
 
 	auto PlayerController = (AFortPlayerControllerAthena*)Context;
-	if (!PlayerController)
+	if (!PlayerController || !Weapon)
 		return;
 
 	auto entry = PlayerController->WorldInventory->Inventory.ReplicatedEntries.Search([&](FFortItemEntry& entry)
@@ -1430,11 +1430,11 @@ void AFortPlayerControllerAthena::ServerCreateBuildingActor(UObject* Context, FF
 	else*/
 		Building = UWorld::SpawnActorUnfinished<ABuildingSMActor>(BuildingClass, BuildLoc, BuildRot, PlayerController);
 
-		Building->InitializeKismetSpawnedBuildingActor(Building, PlayerController, true, nullptr, false);
-		UWorld::FinishSpawnActor(Building, BuildLoc, BuildRot);
-
 	if (!Building)
 		return;
+
+	Building->InitializeKismetSpawnedBuildingActor(Building, PlayerController, true, nullptr, false);
+	UWorld::FinishSpawnActor(Building, BuildLoc, BuildRot);
 
 	static auto UpgradeLevelOffset = FBuildingClassData::StaticStruct()->GetOffset("UpgradeLevel");
 	Building->CurrentBuildingLevel = VersionInfo.EngineVersion >= 5.3 ? *(uint8*)(__int64(&BuildingClassData) + UpgradeLevelOffset) : *(uint32*)(__int64(&BuildingClassData) + UpgradeLevelOffset);
@@ -1679,7 +1679,7 @@ void AFortPlayerControllerAthena::ServerRepairBuildingActor(UObject* Context, FF
 	Stack.StepCompiledIn(&Building);
 	Stack.IncrementCode();
 	auto PlayerController = (AFortPlayerControllerAthena*)Context;
-	if (!PlayerController)
+	if (!PlayerController || !Building)
 		return;
 
 	auto Price = (int32)std::floor((10.f * (1.f - Building->GetHealthPercent())) * 0.75f);
@@ -1692,7 +1692,7 @@ void AFortPlayerControllerAthena::ServerRepairBuildingActor(UObject* Context, FF
 		{
 			return entry.ItemDefinition == res;
 		}, FFortItemEntry::Size());
-	if (!ItemP)
+	if (!ItemP || !itemEntry)
 		return;
 	auto Item = *ItemP;
 	if ((itemEntry->Count - Price) < 0)
@@ -1729,9 +1729,13 @@ void AFortPlayerControllerAthena::ServerAttemptInventoryDrop(UObject* Context, F
 		{ return entry->ItemEntry.ItemGuid == Guid; });
 	auto itemEntry = PlayerController->WorldInventory->Inventory.ReplicatedEntries.Search([&](FFortItemEntry& entry)
 		{ return entry.ItemGuid == Guid; }, FFortItemEntry::Size());
-	if (!ItemP)
+	if (!ItemP || !itemEntry || Count == 0)
 		return;
 	auto Item = *ItemP;
+
+	// The client sends Count: never drop more than the stack holds (a negative count means all of it).
+	if (Count < 0 || Count > itemEntry->Count)
+		Count = itemEntry->Count;
 
 	itemEntry->Count -= Count;
 	if (itemEntry->ItemDefinition && itemEntry->ItemDefinition->Name.ToString().find("PurpleStuff") != std::string::npos)
@@ -1747,8 +1751,7 @@ void AFortPlayerControllerAthena::ServerAttemptInventoryDrop(UObject* Context, F
 
 		AActor* PetrolPickup = UWorld::SpawnActor<AActor>(BGA_Petrol_PickupClass, FinalLoc);
 
-		PlayerController->WorldInventory->Remove(Guid);
-		PlayerController->WorldInventory->Update(itemEntry);
+		PlayerController->WorldInventory->Remove(Guid); // itemEntry is gone after this
 
 		return;
 	}
@@ -1788,7 +1791,7 @@ void AFortPlayerControllerAthena::ServerAttemptInventoryDrop(UObject* Context, F
 	}
 	auto Dropped = AFortInventory::SpawnPickup(PlayerController->Pawn->K2_GetActorLocation() + PlayerController->Pawn->GetActorForwardVector() * 70.f + FVector(0, 0, 50), *itemEntry, EFortPickupSourceTypeFlag::GetPlayer(), EFortPickupSpawnSource::GetUnset(), PlayerController->MyFortPawn, Count, true, true, true, nullptr, FinalLoc);
 	printf("[SyndicateDrop] %s x%d -> %s\n", itemEntry->ItemDefinition ? itemEntry->ItemDefinition->Name.ToString().c_str() : "?", Count, Dropped ? "pickup spawned" : "NO PICKUP");
-	if (itemEntry->Count <= 0 || Count < 0)
+	if (itemEntry->Count <= 0)
 		PlayerController->WorldInventory->Remove(Guid);
 	else
 	{
@@ -2359,11 +2362,14 @@ void AFortPlayerControllerAthena::InternalPickup(FFortItemEntry* PickupEntry)
 				{
 					auto itemEntry = WorldInventory->Inventory.ReplicatedEntries.Search([&](FFortItemEntry& entry)
 						{ return entry.ItemGuid == ((AFortWeapon*)MyFortPawn->CurrentWeapon)->ItemEntryGuid; }, FFortItemEntry::Size());
-
+					if (!itemEntry)
+						return;
 
 					AFortInventory::SpawnPickup(Pawn->K2_GetActorLocation() + Pawn->GetActorForwardVector() * 70.f + FVector(0, 0, 50), *itemEntry, EFortPickupSourceTypeFlag::GetPlayer(), EFortPickupSpawnSource::GetUnset(), MyFortPawn, -1, true, true, true, nullptr, FinalLoc);
 					WorldInventory->Remove(((AFortWeapon*)MyFortPawn->CurrentWeapon)->ItemEntryGuid);
 					auto Item = WorldInventory->GiveItem(*PickupEntry, PickupEntry->Count, true);
+					if (!Item)
+						return;
 					ServerExecuteInventoryItem(Item->ItemEntry.ItemGuid);
 					if (VersionInfo.FortniteVersion < 3)
 					{
@@ -3628,14 +3634,18 @@ void AFortPlayerControllerAthena::ServerDropAllItems(UObject* Context, FFrame& S
 	Stack.StepCompiledIn(&IgnoreItemDef);
 	Stack.IncrementCode();
 	auto PlayerController = (AFortPlayerControllerAthena*)Context;
-	printf("ServerDropAllItems[Ignore %s]\n", IgnoreItemDef ? IgnoreItemDef->Name.ToString().c_str() : nullptr);
+	printf("ServerDropAllItems[Ignore %s]\n", IgnoreItemDef ? IgnoreItemDef->Name.ToString().c_str() : "none");
+
+	if (!PlayerController->MyFortPawn || !PlayerController->WorldInventory)
+		return;
 
 	auto Loc = PlayerController->MyFortPawn->K2_GetActorLocation();
-	for (int i = 0; i < PlayerController->WorldInventory->Inventory.ReplicatedEntries.Num(); i++)
+	// Backwards, because Remove shifts the later entries down (going forwards skipped every second item).
+	for (int i = PlayerController->WorldInventory->Inventory.ReplicatedEntries.Num() - 1; i >= 0; i--)
 	{
 		auto& Entry = PlayerController->WorldInventory->Inventory.ReplicatedEntries.Get(i, FFortItemEntry::Size());
 
-		if (Entry.ItemDefinition != IgnoreItemDef && Entry.ItemDefinition->CanBeDropped())
+		if (Entry.ItemDefinition && Entry.ItemDefinition != IgnoreItemDef && Entry.ItemDefinition->CanBeDropped())
 		{
 			AFortInventory::SpawnPickup(Loc, Entry, EFortPickupSourceTypeFlag::GetPlayer(), EFortPickupSpawnSource::GetUnset(), PlayerController->MyFortPawn);
 			PlayerController->WorldInventory->Remove(Entry.ItemGuid);

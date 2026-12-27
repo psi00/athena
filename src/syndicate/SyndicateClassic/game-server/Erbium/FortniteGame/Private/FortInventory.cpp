@@ -21,6 +21,8 @@ UFortWorldItem* AFortInventory::GiveItem(const UFortItemDefinition* Def, int Cou
     if (!this || !Def || !Count || SyndicateDisabledItem(Def))
         return nullptr;
     UFortWorldItem* Item = (UFortWorldItem*)Def->CreateTemporaryItemInstanceBP(Count, Level);
+    if (!Item)
+        return nullptr;
     Item->SetOwningControllerForTemporaryItem(Owner);
     if (Item->HasOwnerInventory())
         Item->OwnerInventory = this;
@@ -38,7 +40,7 @@ UFortWorldItem* AFortInventory::GiveItem(const UFortItemDefinition* Def, int Cou
         auto NewData = FMemory::Malloc(FFortItemEntryStateValue::Size() * StateValues.Num());
         memcpy(NewData, StateValues.Data, FFortItemEntryStateValue::Size() * StateValues.Num());
         Item->ItemEntry.StateValues.NumElements = StateValues.Num();
-        Item->ItemEntry.StateValues.MaxElements = StateValues.Max();
+        Item->ItemEntry.StateValues.MaxElements = StateValues.Num(); // only Num() elements were allocated
         Item->ItemEntry.StateValues.Data = (FFortItemEntryStateValue*)NewData;
     }
 
@@ -255,21 +257,17 @@ void AFortInventory::Remove(FGuid Guid)
 {
     auto ItemEntryIdx = Inventory.ReplicatedEntries.SearchIndex([&](FFortItemEntry& entry)
         { return entry.ItemGuid == Guid; }, FFortItemEntry::Size());
-    auto& ItemEntry = Inventory.ReplicatedEntries.Get(ItemEntryIdx, FFortItemEntry::Size());
-    auto EntryDef = ItemEntry.ItemDefinition;
+    auto EntryDef = ItemEntryIdx != -1 ? Inventory.ReplicatedEntries.Get(ItemEntryIdx, FFortItemEntry::Size()).ItemDefinition : nullptr;
 
     auto ItemInstanceIdx = Inventory.ItemInstances.SearchIndex([&](UFortWorldItem* entry)
         { return entry->ItemEntry.ItemGuid == Guid; });
-    auto ItemInstance = Inventory.ItemInstances.Search([&](UFortWorldItem* entry)
-        { return entry->ItemEntry.ItemGuid == Guid; });
-
+    // Read it before removing: the slot holds the next item afterwards.
+    auto Instance = ItemInstanceIdx != -1 ? Inventory.ItemInstances[ItemInstanceIdx] : nullptr;
 
     if (ItemEntryIdx != -1)
         Inventory.ReplicatedEntries.Remove(ItemEntryIdx, FFortItemEntry::Size());
     if (ItemInstanceIdx != -1)
         Inventory.ItemInstances.Remove(ItemInstanceIdx);
-
-    auto Instance = ItemInstance ? *ItemInstance : nullptr;
 
 
     auto PlayerController = (AFortPlayerControllerAthena*)Owner;
