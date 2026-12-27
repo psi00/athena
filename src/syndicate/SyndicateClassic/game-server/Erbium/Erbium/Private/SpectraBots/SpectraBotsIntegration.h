@@ -32,6 +32,7 @@ extern bool SyndicateServerReady; // FortGameMode.cpp: true once the island has 
 #include <utility>
 #include <combaseapi.h>
 #include <unordered_map>
+#include <set>
 #include <map>
 #include <unordered_set>
 #include <functional>
@@ -11634,16 +11635,17 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
             return SyndicateDiscoveryRules::ExploresByDefault(VersionInfo.FortniteVersion);
         }();
         static float Wait=0;Wait-=DT;if(Wait>0)return;Wait=1.f;
-        static UWorld* ScanWorld=nullptr;static std::vector<SyndicateDiscoverable> Places;static int Rescan=0,Scans=0,Generation=0;
+        static UWorld* ScanWorld=nullptr;static std::vector<SyndicateDiscoverable> Places;static int Rescan=0,Scans=0,Generation=0;static std::set<std::pair<int32,int32>> Listed;
         struct PlayerData{std::wstring File;std::unordered_set<std::string> Found;int Generation=0,Tries=0;bool Loaded=false;};
         static std::unordered_map<UObject*,PlayerData> Players;
-        if(ScanWorld!=World){ScanWorld=World;Places.clear();Players.clear();Rescan=0;Scans=0;}
+        if(ScanWorld!=World){ScanWorld=World;Places.clear();Players.clear();Listed.clear();Rescan=0;Scans=0;}
         // Volumes can stream in after the first pass, so look again a few times.
         if(--Rescan<=0 && (Places.empty() || Scans<6)){
             Rescan=10;++Scans;
-            const size_t Before=Places.size();
             ScanDiscoverablePlaces(World,Places);
-            if(Places.size()!=Before){++Generation;
+            // Refill the players when the tags change, even if the number of places does not.
+            std::set<std::pair<int32,int32>> Tags;for(auto& P:Places)Tags.insert({P.Tag.ComparisonIndex,P.Tag.Number});
+            if(Tags!=Listed){Listed.swap(Tags);++Generation;
                 char L[200];snprintf(L,sizeof(L),"discovery: %d discoverable places (exploration %s)\n",int(Places.size()),Exploration?"on":"off");AppendBotLog(L);}
         }
         if(Places.empty())return;
@@ -11679,7 +11681,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                 Me.Loaded=true;
             }
             if(Me.Generation!=Generation){
-                int Added=0,Known=0;
+                int Added=0;std::unordered_set<std::string> Known; // a place can have several volumes
                 // (A native SetDiscoverStatusByTag call was tried here to resolve names on 12.50, but it crashed the
                 // server - EXCEPTION_ACCESS_VIOLATION while building the tag string - so it was removed. The direct
                 // struct-write below plus the per-pass flip above are what reveal the map; names on 12.50 are handled
@@ -11688,8 +11690,8 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                     // Exploration: places start hidden unless this player found them before.
                     const bool Already = Me.Found.count(P.Tag.ToString().c_str())>0;
                     const bool Done = !Exploration || Already;
+                    if(Already)Known.insert(P.Tag.ToString().c_str());
                     if(auto E=FindEntry(P.Tag)){if(Done && !E[FlagOff]){E[FlagOff]=1;if(InitialOff!=uint32(-1))E[InitialOff]=1;Rep->MarkItemDirty(*(SDK::FFastArraySerializerItem*)E);}continue;}
-                    Known+=Already;
                     std::vector<uint8> New(size_t(EntrySize),0);
                     auto Head=(SDK::FFastArraySerializerItem*)New.data();Head->ReplicationID=-1;Head->ReplicationKey=-1;Head->MostRecentArrayReplicationKey=-1;
                     *(FName*)(New.data()+TagOff)=P.Tag;New[FlagOff]=Done;
@@ -11699,7 +11701,7 @@ if(GetEnvironmentVariableW(L"TILTED_KNOCK_VISIBILITY_TEST",nullptr,0) && B.Bleed
                 // (The game's DiscoverAllPois/Landmarks/Areas cheat calls were removed: the HUD went missing in the
                 // matches that used them.)
                 Me.Generation=Generation;PC->ForceNetUpdate();
-                char L[200];snprintf(L,sizeof(L),"discovery: player list filled with %d places (%d already found in earlier matches, %d entries now)\n",Added,Known,Items.Num());AppendBotLog(L);
+                char L[200];snprintf(L,sizeof(L),"discovery: player list filled with %d places (%d already found in earlier matches, %d entries now)\n",Added,int(Known.size()),Items.Num());AppendBotLog(L);
             }
             if (!Exploration) continue; // non-exploration: everything is already discovered
             auto Pawn=PC->MyFortPawn;if(!Pawn || Pawn->bActorIsBeingDestroyed || PC->IsInAircraft())continue;
