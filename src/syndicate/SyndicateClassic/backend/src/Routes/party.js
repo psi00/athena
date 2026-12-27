@@ -327,27 +327,24 @@ app.delete(
       ? "Default:RawSquadAssignments_j"
       : "RawSquadAssignments_j";
 
-    if (!party.meta[assignmentKey]) {
-      party.updated_at = new Date().toISOString();
-      global.parties[req.params.pid] = party;
-      return;
-    }
+    const stateUpdated = {};
+    if (party.meta[assignmentKey]) {
+      let rsa;
+      try {
+        rsa = JSON.parse(party.meta[assignmentKey]);
+      } catch {
+        rsa = { RawSquadAssignments: [] };
+      }
 
-    let rsa;
-    try {
-      rsa = JSON.parse(party.meta[assignmentKey]);
-    } catch {
-      rsa = { RawSquadAssignments: [] };
-    }
+      const removedIndex = rsa.RawSquadAssignments.findIndex(
+        (a) => a.memberId === req.params.accountId
+      );
+      if (removedIndex !== -1) {
+        rsa.RawSquadAssignments.splice(removedIndex, 1);
+      }
 
-    const removedIndex = rsa.RawSquadAssignments.findIndex(
-      (a) => a.memberId === req.params.accountId
-    );
-    if (removedIndex !== -1) {
-      rsa.RawSquadAssignments.splice(removedIndex, 1);
+      party.meta[assignmentKey] = stateUpdated[assignmentKey] = JSON.stringify(rsa);
     }
-
-    party.meta[assignmentKey] = JSON.stringify(rsa);
 
     party.updated_at = new Date().toISOString();
     global.parties[req.params.pid] = party;
@@ -363,9 +360,7 @@ app.delete(
         party_privacy_type: party.config.joinability,
         party_state_overriden: {},
         party_state_removed: [],
-        party_state_updated: {
-          [assignmentKey]: JSON.stringify(rsa),
-        },
+        party_state_updated: stateUpdated,
         party_sub_type: party.meta["urn:epic:cfg:party-type-id_s"],
         party_type: "DEFAULT",
         revision: party.revision,

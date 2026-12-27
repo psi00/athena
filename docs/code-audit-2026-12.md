@@ -34,12 +34,13 @@ another season are marked **other seasons**.
 
 **Backend**
 
-- Party: declining or repeating an invite or ping could remove another player's; no new captain was chosen when
-  the captain left a party without squad assignments; removed member fields sent as a list were ignored.
+- Party: declining or repeating an invite or ping could remove another player's; no new captain was chosen or
+  announced when the captain left a party without squad assignments; removed member fields sent as a list were ignored.
 - Party chat messages were accepted but never sent to the other members.
 - Login with a token of a deleted account crashed the request instead of returning an error.
 - Player search treated the typed text as a pattern, so a name with `(` failed.
-- Claiming a quest lost the V-Bucks from Battle Pass tiers unlocked by its XP.
+- Claiming a quest lost the V-Bucks from Battle Pass tiers unlocked by its XP. They are now saved and sent back in
+  the same response.
 - Deleting a locker preset crashed, and could have removed every preset after it.
 - Daily quests could loop forever when fewer than three were left.
 - Playlist links, Battle Pass free tiers, the events page and quest login used undefined names or kept running
@@ -76,7 +77,8 @@ Not changed, because they need a decision or an in-game test.
 - Read in part, plus static analysis: player controller, game mode, net driver, quest manager and the bot code.
 - Static analysis only: client mods, menu, studio and older launchers.
 - Not reviewed: the generated SDK (about 4,800 files) and third-party code (ImGui, FreeType).
-- Backend tests: 43 of 44 passed before the fixes, 44 of 44 after. Game server logic tests: 20 of the 21 test
+- Backend tests: 43 of 44 passed before the fixes, 44 of 44 after, plus 9 new regression
+  tests in `syndicateAuditFixes.test.js` (party, search, daily quests, quest claim, `/ban`, `/unban`). Game server logic tests: 20 of the 21 test
   programs pass; `telemetry-test` only builds on Windows.
 - ESLint, clang-tidy and cppcheck over the project's own code.
 - No fix has been tested in a running game or against a live database.

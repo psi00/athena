@@ -27,14 +27,17 @@ test("the chat relay recognises a tagged connection, also when it arrives in pie
   assert.ok(!hasSocketPrefix(Buffer.from("SYNDIC@TE " + key)));
 });
 
-test("a queued share-code guest sends the join key to the host", async () => {
+test("a queued share-code guest sends the join key to the host", async (t) => {
   const seen = [];
   const host = http.createServer((req, res) => {
     seen.push(req.headers["x-tilted-direct"]);
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ ready: true, mode: "solo", build: "14.40" }));
   });
-  await new Promise((resolve) => host.listen(3552, "127.0.0.1", resolve));
+  // Guests always call port 3552, so the test needs it free: a running LAN bridge or a second test run holds it.
+  const failure = await new Promise((resolve) => host.once("error", resolve).listen(3552, "127.0.0.1", resolve));
+  if (failure?.code === "EADDRINUSE") return t.skip("port 3552 is in use (LAN bridge or another test run)");
+  assert.ifError(failure);
   try {
     const dir = runtime({ host: "127.0.0.1", key });
     const ticket = playlists.reserveRemote("solo", "guest", "127.0.0.1", "f".repeat(32), dir, "14.40");

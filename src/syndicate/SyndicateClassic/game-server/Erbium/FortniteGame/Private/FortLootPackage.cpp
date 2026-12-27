@@ -588,7 +588,7 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 	for (int DropIndex = 0; DropIndex < ExistingDrops; DropIndex++)
 	{
 		auto LootDrop = LootDrops[DropIndex];
-		if (/*(!AmmoDef || AmmoDef->DropCount) && */LootDrop->ItemDefinition == ItemDefinition && LootDrop->Count < ItemDefinition->GetMaxStackSize())
+		if (!found && /*(!AmmoDef || AmmoDef->DropCount) && */LootDrop->ItemDefinition == ItemDefinition && LootDrop->Count < ItemDefinition->GetMaxStackSize())
 		{
 			LootDrop->Count += LootPackage->Count;
 
@@ -603,7 +603,9 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 
 			//if (Inventory::GetQuickbar(LootDrop.ItemDefinition) == EFortQuickBars::Secondary)
 			found = true;
-			break;
+			if (!AmmoEntry)
+				break;
+			continue; // the ammo can still merge into a later drop
 		}
 
 		if (AmmoEntry && AmmoEntry->ItemDefinition && LootDrop->ItemDefinition == AmmoEntry->ItemDefinition)
@@ -622,6 +624,8 @@ void UFortLootPackage::SetupLDSForPackage(TArray<FFortItemEntry*>& LootDrops, SD
 			//if (Inventory::GetQuickbar(LootDrop.ItemDefinition) == EFortQuickBars::Secondary)
 			free(AmmoEntry);
 			AmmoEntry = nullptr; // merged; the next drops must not read it again
+			if (found)
+				break;
 		}
 	}
 
