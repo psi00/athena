@@ -275,8 +275,9 @@ login"`), waiting for port 7777 to close before a fresh exchange-code attempt.
   `%APPDATA%\Athena\Logs\launcher.log`; session logs under `Logs\<stamp>\`.
 - **Bisect env**: `ATHENA_SKIP_MODS=SyndicateClient.dll,SyndicateMenu.dll` etc.
 - **GitHub workflow**: `main` is shared — treat it as protected, no direct pushes.
-  - Branch per change: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `refactor/<slug>` or
-    `chore/<slug>`. Keep branches short-lived and focused on one logical change.
+  - **Each bug fix or major change/feature gets its own PR.** Branch from `origin/main` as
+    `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `refactor/<slug>` or `chore/<slug>`; keep the
+    branch short-lived and focused on one logical change, and don't bundle unrelated fixes.
   - Commit subject: short imperative sentence (<=72 chars), no "wip"/"fix stuff"; put the why in
     the body when useful. Rebase/fixup local commits before pushing a shared branch; never
     rewrite `main` history or force-push a branch someone else is using without coordinating.
